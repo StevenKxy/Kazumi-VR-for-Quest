@@ -6,6 +6,7 @@ import 'package:kazumi/bean/settings/settings_detail_scaffold.dart';
 import 'package:kazumi/bean/settings/settings_list.dart';
 import 'package:kazumi/bean/widget/content_section.dart';
 import 'package:kazumi/pages/settings/player_settings.dart';
+import 'package:kazumi/services/platform/quest_theater.dart';
 import 'package:kazumi/utils/constants.dart';
 
 class _SettingsCategory {
@@ -29,7 +30,7 @@ class _SettingsGroup {
   final List<_SettingsCategory> categories;
 }
 
-const List<_SettingsGroup> _settingsGroups = [
+List<_SettingsGroup> get _settingsGroups => [
   _SettingsGroup(
     title: '播放',
     categories: [
@@ -39,6 +40,13 @@ const List<_SettingsGroup> _settingsGroups = [
         icon: Icons.display_settings_rounded,
         path: '/settings/player',
       ),
+      if (QuestTheater.enabled)
+        const _SettingsCategory(
+          label: '观看环境',
+          description: '彩色透视、暗场与全景背景',
+          icon: Icons.panorama_rounded,
+          path: '/settings/environment',
+        ),
       _SettingsCategory(
         label: '弹幕设置',
         description: '弹幕来源与显示效果',

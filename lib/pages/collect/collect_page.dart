@@ -18,10 +18,7 @@ import 'package:kazumi/pages/collect/collect_sync_dialog.dart';
 import 'package:kazumi/services/storage/storage.dart';
 
 class CollectPage extends StatefulWidget {
-  const CollectPage({
-    super.key,
-    required this.controller,
-  });
+  const CollectPage({super.key, required this.controller});
 
   final CollectController controller;
 
@@ -39,19 +36,18 @@ class _CollectPageState extends State<CollectPage> with KazumiDialogOwner {
     CollectSyncStep step, {
     required ValueChanged<String> onError,
     required void Function(String message, int current, int total) onProgress,
-  }) =>
-      switch (step) {
-        CollectSyncStep.webDav => collectController.syncCollectibles(
-            onError: onError,
-          ),
-        CollectSyncStep.bangumi => collectController.syncCollectiblesBangumi(
-            onError: onError,
-            onProgress: onProgress,
-          ),
-        CollectSyncStep.upload => collectController.uploadCollectiblesToWebDav(
-            onError: onError,
-          ),
-      };
+  }) => switch (step) {
+    CollectSyncStep.webDav => collectController.syncCollectibles(
+      onError: onError,
+    ),
+    CollectSyncStep.bangumi => collectController.syncCollectiblesBangumi(
+      onError: onError,
+      onProgress: onProgress,
+    ),
+    CollectSyncStep.upload => collectController.uploadCollectiblesToWebDav(
+      onError: onError,
+    ),
+  };
 
   @override
   void initState() {
@@ -84,8 +80,9 @@ class _CollectPageState extends State<CollectPage> with KazumiDialogOwner {
     if (_syncDialogOpen || _pendingIds.isNotEmpty) return;
     final plan = CollectSyncPlan(
       webDavEnabled: GStorage.getSetting(SettingsKeys.webDavEnable),
-      webDavCollectiblesEnabled:
-          GStorage.getSetting(SettingsKeys.webDavEnableCollect),
+      webDavCollectiblesEnabled: GStorage.getSetting(
+        SettingsKeys.webDavEnableCollect,
+      ),
       bangumiEnabled: GStorage.getSetting(SettingsKeys.bangumiSyncEnable),
     );
     await dialogs.run((task) async {
@@ -98,10 +95,12 @@ class _CollectPageState extends State<CollectPage> with KazumiDialogOwner {
           onSync: _syncStep,
         ),
       );
-      task.withContext((context) => context.pushNamed(switch (destination) {
-            CollectSyncDestination.webDavSettings => '/settings/webdav/',
-            CollectSyncDestination.bangumiSettings => '/settings/bangumi/',
-          }));
+      task.withContext(
+        (context) => context.pushNamed(switch (destination) {
+          CollectSyncDestination.webDavSettings => '/settings/webdav/',
+          CollectSyncDestination.bangumiSettings => '/settings/bangumi/',
+        }),
+      );
     }, errorMessage: '同步未完成，请稍后重试');
   }
 
@@ -109,7 +108,6 @@ class _CollectPageState extends State<CollectPage> with KazumiDialogOwner {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: SysAppBar(
-        needTopOffset: false,
         toolbarHeight: 72,
         title: Text(
           '追番',

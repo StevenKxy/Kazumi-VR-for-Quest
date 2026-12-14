@@ -62,10 +62,10 @@ class _PlayerPanelHoldFocusRegionState
 
   @override
   Widget build(BuildContext context) => Focus(
-        canRequestFocus: false,
-        onFocusChange: _onFocusChange,
-        child: widget.child,
-      );
+    canRequestFocus: false,
+    onFocusChange: _onFocusChange,
+    child: widget.child,
+  );
 }
 
 /// Release hover holds when their controls unmount.
@@ -117,6 +117,46 @@ class _PlayerPanelHoldMouseRegionState
       child: widget.child,
     );
   }
+}
+
+/// A controller ray can cross several rows on the way to a submenu.
+/// Open only on activation, keeping the parent menu and its panel hold alive.
+class PlayerClickSubmenu extends StatelessWidget {
+  const PlayerClickSubmenu({
+    super.key,
+    required this.menuChildren,
+    required this.child,
+  });
+
+  final List<Widget> menuChildren;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => MenuAnchor(
+    animated: false,
+    menuChildren: menuChildren,
+    builder: (context, controller, _) {
+      final style = MenuButtonTheme.of(context).style;
+      return TextButton(
+        style: style,
+        onPressed: () {
+          if (controller.isOpen) {
+            controller.close();
+          } else {
+            controller.open();
+          }
+        },
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(child: child),
+            const SizedBox(width: 12),
+            const Icon(Icons.arrow_right_rounded),
+          ],
+        ),
+      );
+    },
+  );
 }
 
 class PlayerPanelHoldMenuAnchor extends StatefulWidget {

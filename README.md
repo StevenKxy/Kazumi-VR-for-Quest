@@ -1,212 +1,131 @@
-<div align=center>
+# Kazumi VR
 
-<h1>Kazumi</h1>
+Kazumi VR 是基于 [Predidit/Kazumi](https://github.com/Predidit/Kazumi) 再开发的 Quest 3 版本。番剧浏览、播放源搜索和播放流程与原版基本相同。
 
-<img src="assets/images/logo/logo_rounded.png" width=200></img>
+Meta Quest 可直接运行 Android 2D 应用，但系统窗口的摆放和交互不适合长时间观影。本项目使用空间窗口呈现 Kazumi，并针对 Quest 手柄、荧幕调整、悬浮弹幕和观看环境进行了适配。Kazumi VR 与原版 2D Kazumi 可以同时安装和使用。
 
-<a href="https://t.me/kazumi_app"><img src="https://img.shields.io/badge/Telegram-2CA5E0?style=for-the-badge&logo=telegram&logoColor=white"></img></a>
+## 基本使用
 
-<img src="https://img.shields.io/badge/Flutter-03A9F4?style=for-the-badge&logo=flutter&logoColor=white"></img>
-<img src="https://img.shields.io/badge/Dart-00B4AB?style=for-the-badge&logo=Dart&logoColor=white"></img>
+打开番剧页面并点击「开始观看」，从搜索结果中选择播放源，再选择条目播放。播放器的原有控件保留。选集、评论和番剧资料可以打开为悬浮窗口。
 
-<a href="https://trendshift.io/repositories/11432"><img src="https://trendshift.io/api/badge/trendshift/repositories/11432/yearly?language=Dart"></img></a>
-<a href="https://hellogithub.com/repository/Predidit/Kazumi" target="_blank"><img src="https://abroad.hellogithub.com/v1/widgets/recommend.svg?rid=68d824ea55ee4b07aba6fe1dd61ac939&claim_uid=J9Qu6aDd8LT1nU0"/></img></a>
+主荧幕默认开启彩色透视，初始观看距离为 2.4 米。首次使用需在「设置 → 规则管理」中添加播放规则。
 
-<p>使用 Flutter 开发的基于自定义规则的番剧采集与在线观看程序。使用最多五行基于 <code>Xpath</code> 语法的选择器构建自己的规则。支持规则导入与规则分享。支持基于 <code>Anime4K</code> 的实时超分辨率。绝赞开发中 (～￣▽￣)～</p>
-</div>
+## 手柄操作
 
-## 支持平台
+<img src="assets/readme/01_trigger_a.gif" width="320" align="left" alt="Quest Touch Plus 扳机和 A 键">
 
-- Android 10 及以上
-- Windows 10 及以上
-- MacOS 10.15 及以上
-- Linux (实验性)
-- iOS 13 及以上 (需要 [侧载](https://kazumi.app/docs/misc/how-to-install-in-ios))
-- HarmonyOS 5.0 及以上 (位于 [分支仓库](https://github.com/ErBWs/Kazumi/releases/latest)，需要 [侧载](https://kazumi.app/docs/misc/how-to-install-in-ohos))
-- Web 浏览器 (位于 [分支仓库](https://github.com/0Chencc/KazumiWeb/releases/latest)，需要在 Windows / Linux / MacOS 电脑或通过 Docker 运行服务端，同一局域网内的设备通过浏览器访问)
+扳机或 A 键执行点击，用于打开按钮和选择窗口控件。
 
-## 屏幕截图
+<br clear="left">
 
-<table>
-  <tr>
-    <td><img alt="homepage" src="static/screenshot/img_1.png"></td>
-    <td><img alt="timetable" src="static/screenshot/img_2.png"></td>
-    <td><img alt="details" src="static/screenshot/img_3.png"></td>
-  <tr>
-  <tr>
-    <td><img alt="selection-page" src="static/screenshot/img_4.png"></td>
-    <td><img alt="rules-mange" src="static/screenshot/img_5.png"></td>
-    <td><img alt="rules-edit" src="static/screenshot/img_6.png"></td>
-  <tr>
-</table>
+<img src="assets/readme/02_thumbstick_double.gif" width="320" align="left" alt="Quest Touch Plus 摇杆中键">
 
-## 功能 / 开发计划
+双击任一摇杆中键，将视线和主荧幕位置回正。
 
-- [X]  规则编辑器
-- [X]  番剧目录
-- [X]  番剧搜索
-- [X]  番剧时间表
-- [X]  番剧字幕
-- [X]  分集播放
-- [X]  视频播放器
-- [X]  多视频源支持
-- [X]  规则分享
-- [X]  硬件加速
-- [X]  高刷适配
-- [X]  追番列表
-- [X]  番剧弹幕
-- [X]  在线更新
-- [X]  历史记录
-- [X]  倍速播放
-- [X]  配色方案
-- [X]  跨设备同步
-- [X]  无线投屏 (DLNA)
-- [X]  外部播放器播放
-- [X]  超分辨率
-- [X]  一起看
-- [X]  番剧下载
-- [ ]  番剧更新提醒
-- [ ]  还有更多 (/・ω・＼)
+<br clear="left">
 
-## 下载
+<img src="assets/readme/03_b_button.gif" width="320" align="left" alt="Quest Touch Plus B 键">
 
-通过本页面 [Releases](https://github.com/Predidit/Kazumi/releases/latest) 选项卡下载：
+B 键返回指针当前悬停窗口的上一页。
 
-<a href="https://github.com/Predidit/Kazumi/releases">
-  <img src="static/svg/get_it_on_github.svg" alt="Get it on Github" width="200"/>
-</a>
+<br clear="left">
 
-### Android
+<img src="assets/readme/04_window_rotation.gif" width="320" align="left" alt="按住侧键旋转窗口">
 
-<a href="https://f-droid.org/packages/com.predidit.kazumi">
-  <img src="https://fdroid.gitlab.io/artwork/badge/get-it-on-zh-hans.svg"
-  alt="Get it on F-Droid" width="200">
-</a>
+按住手柄侧键并转动手柄，可绕窗口中心旋转荧幕。
 
-### GNU/Linux
+<br clear="left">
 
-<a href="https://flathub.org/apps/io.github.Predidit.Kazumi">
-  <img src="https://flathub.org/api/badge?svg&locale=zh-Hans" alt="Get it on Flathub" width="175"/>
-</a>
+<img src="assets/readme/05_screen_distance.gif" width="320" align="left" alt="按住侧键调整荧幕距离">
 
-#### Arch Linux
+按住侧键并前后推摇杆，将荧幕移近或推远。
 
-可以从 [AUR](http://aur.archlinux.org) 安装。
+<br clear="left">
 
-##### AUR
+<img src="assets/readme/06_uniform_scale.gif" width="320" align="left" alt="按住侧键等比缩放荧幕">
 
-```bash
-[yay/paru] -S kazumi # 从源码构建
-[yay/paru] -S kazumi-bin # 二进制包
-```
+按住侧键并左右推摇杆，等比缩放荧幕。
 
-## 贡献
+<br clear="left">
 
-欢迎向我们的 [规则仓库](https://github.com/Predidit/KazumiRules) 提交您的自定义规则。您可以自由选择是否在规则中留下您的ID。详细的规则编写教程可以参考 [规则开发文档](https://kazumi.app/docs/rules/develop-rules)
+<img src="assets/readme/07_free_resize.gif" width="320" align="left" alt="拖动窗口角落自由调整宽高">
 
-## Q&A
+将指针悬停在角落调整柄，按下扳机或 A 键后拖动，可分别调整荧幕宽度和高度。
 
-<details>
-<summary>使用者 Q&A</summary>
+<br clear="left">
 
-#### Q: 为什么少数番剧中有广告？
+<img src="assets/readme/08_yaw.gif" width="320" align="left" alt="拖动窗口左右边缘调整 Yaw">
 
-A: 本项目未插入任何广告。广告来自视频源, 请不要相信广告中的任何内容, 并尽量选择没有广告的视频源观看。
+将指针悬停在荧幕左右边缘的调整柄，按下扳机或 A 键后拖动，可调整 Yaw。
 
-#### Q: 为什么我启用超分辨率功能后播放卡顿？
+<br clear="left">
 
-A: 超分辨率功能对 GPU 性能要求较高, 如果没有在高性能独立显卡上运行 Kazumi, 尽量选择效率档而非质量档。对低分辨率视频源而非高分辨率视频源使用超分也可以降低性能消耗。
+<img src="assets/readme/09_pitch.gif" width="320" align="left" alt="拖动窗口上下边缘调整 Pitch">
 
-#### Q: 为什么播放视频时内存占用较高？
+将指针悬停在荧幕上下边缘的调整柄，按下扳机或 A 键后拖动，可调整 Pitch。
 
-A: 本程序在视频播放时, 会尽可能多地缓存视频到内存, 以提供较好的观看体验。如果您的内存较为紧张, 可以在播放设置选项卡启用低内存模式, 这将限制缓存。
+<br clear="left">
 
-#### Q: 为什么少数番剧无法通过外部播放器观看？
+## 悬浮窗口
 
-A: 部分视频源的番剧使用了反盗链措施, 这可以被 Kazumi 解决, 但无法被外部播放器解决。
+悬浮窗口依次放置在主荧幕右侧、左侧、上侧和下侧，并向观看者内转约 30°。每个窗口可以单独移动、调整和关闭。同一类面板重复打开时会复用已有窗口。最多同时显示四个，打开第五个会关闭最早打开的窗口。
 
-#### Q: 为什么下载的 Linux 版本缺少图标和托盘功能？
+![悬浮窗口从主荧幕旁展开](assets/readme/10_floating_windows.gif)
 
-A: 使用 .deb 版本进行安装, tar.gz 版本仅为方便二次打包, 这一格式先天缺乏图标和托盘功能支持。
+- **播放源搜索** 点击「开始观看」后打开并立即检索。选择来源和条目后进入原有播放流程。
+- **选集与评论** 点击播放器的选集按钮后打开，创建页面时加载评论。切换标签时保留页面和评论内容，关闭窗口后释放。
+- **番剧资料** 点击播放标题后打开，显示概览、吐槽、角色、关联作品和制作人员。
+- **弹幕设置** 从播放器菜单打开，可切换悬浮弹幕或画面内弹幕，并调整弹幕距离。
+- **超分辨率** 从播放器菜单打开，可设置 Anime4K。Quest 性能有限，不建议开启。
 
-</details>
+新窗口中的搜索和资料仍使用 Kazumi 原有功能。
 
-<details>
-<summary>规则编写者 Q&A</summary>
+## 悬浮弹幕
 
-#### Q: 为什么我的自定义规则无法实现检索？
+![弹幕在荧幕前方滚动并淡入淡出](assets/readme/11_floating_danmaku.gif)
 
-A: 目前我们对 `Xpath` 语法的支持并不完整, 我们目前只支持以 `//` 开头的选择器。建议参照我们给出的示例规则构建自定义规则。
+悬浮弹幕显示在播放荧幕前方的空间里，从荧幕右侧之外进入，向左滚动并越过荧幕左侧。弹幕在进出视野时渐入渐出。弹幕设置中的前移距离按百分比调节，0% 与荧幕重合，100% 前移 40 厘米。
 
-#### Q: 为什么我的自定义规则可以实现检索, 但不能实现观看？
+## 观看环境
 
-A: 尝试关闭自定义规则的使用内置播放器选项, 这将尝试使用 `webview` 进行播放, 提高兼容性。但在内置播放器可用时, 建议启用内置播放器, 以获得更加流畅并带有弹幕的观看体验。
+播放时可从「更多选项 → 空间设置」切换彩色透视、暗场、内置全景或选择自定义全景。播放之外，也可以从「设置 → 观看环境」切换，背景会应用到当前空间窗口。
 
-</details>
+内置全景可离线使用。三张背景均缩放至 4096 × 2048 并调暗，原图来自 Poly Haven，采用 [CC0 许可](https://polyhaven.com/license)。
 
-<details>
-<summary>开发者 Q&A</summary>
+- 湖畔星夜，Greg Zaal 摄影，Jarod Guest 后期，[Lakeside Night](https://polyhaven.com/a/lakeside_night)
+- 山湖暮色，Greg Zaal 摄影，Jarod Guest 后期，[Qwantani Dusk 1](https://polyhaven.com/a/qwantani_dusk_1)
+- 林间小径，Greg Zaal，[Monk's Forest](https://polyhaven.com/a/monks_forest)
 
-#### Q: 我在尝试自行编译该项目, 但编译没有成功。
+自定义全景支持 JPG、PNG 和 WebP 图片。
 
-A: 本项目编译需要良好的网络环境, 除了由 Google 托管的 Flutter 相关依赖外, 本项目同样依赖托管在 MavenCentral/Github/SourceForge 上的资源。如果您位于中国大陆, 可能需要设置恰当的镜像地址。
+## 使用原版 Kazumi 的下载
 
-</details>
+Kazumi VR 可以直接读取原版 2D Kazumi 下载的剧集。打开「我的 → 离线下载 → 原版 Kazumi」，选择番剧和剧集即可播放。应用会查找原版下载目录，也可以通过「选择目录」指定包含番剧文件夹的上级目录。原版新增下载后，刷新列表即可查看。
 
-## 开发
+该页面仅读取原版下载内容，支持 video.mp4 和 playlist.m3u8。Kazumi VR 自己的下载仍在「VR 下载」中管理。两个版本使用不同的应用包名，可以共存。
 
-欢迎您提交 PR！在开始之前, 请阅读 [贡献指引](static/doc/CONTRIBUTING.md) 以了解我们对 PR 和 AI 参与辅助开发的规定。
+## 上游项目与致谢
 
-## 美术资源
+感谢 [Kazumi](https://github.com/Predidit/Kazumi) 作者及[所有贡献者](https://github.com/Predidit/Kazumi/graphs/contributors)。本项目沿用上游的 Flutter 界面、播放流程和规则支持，并使用 Meta Spatial SDK 实现空间窗口与 Quest 手柄交互。
 
-本项目图标来自 [Yuquanaaa](https://www.pixiv.net/users/66219277) 发表在 [Pixiv](https://www.pixiv.net/artworks/116666979) 上的作品。
+- 播放与画质：[media-kit](https://github.com/media-kit/media-kit)、[avbuild](https://github.com/wang-bin/avbuild)、[Anime4K](https://github.com/bloc97/Anime4K)
+- 番剧资料与识别：[Bangumi](https://bangumi.tv/)、[trace.moe](https://trace.moe)
+- 弹幕与同步播放：上游项目使用[弹弹play](https://www.dandanplay.com/)和 [Syncplay](https://github.com/Syncplay/syncplay)
+- 规则与存储：[XPathSelector](https://github.com/simonkimi/xpath_selector)、[Hive](https://github.com/isar/hive)
+- 开发参考：[Kazumi 规则仓库](https://github.com/Predidit/KazumiRules)、[规则开发文档](https://kazumi.app/docs/rules/develop-rules)、[上游贡献指引](static/doc/CONTRIBUTING.md)
 
-此图标由其原作者 [Yuquanaaa](https://www.pixiv.net/users/66219277) 拥有版权。我们已获得原作者的授权和许可, 可以在本项目中使用这一图标。这一图标不是自由使用的, 未经原作者明确授权, 任何人不得擅自使用、复制、修改或分发这一图标。
+## 许可与美术资源
 
-本项目内嵌字体为 [Mi Sans](https://hyperos.mi.com/font/zh/details/sc/) 字体, 由 [Xiaomi](https://www.mi.com/index.html) 开发和拥有版权。
+代码采用 [GNU 通用公共许可证第 3 版](LICENSE)。项目图标版权归原作者 [Yuquanaaa](https://www.pixiv.net/users/66219277) 所有。上游项目已获授权使用该图标。未经原作者明确授权，不得擅自使用、复制、修改或分发。[图标原作](https://www.pixiv.net/artworks/116666979)
+
+项目内嵌的 [Mi Sans](https://hyperos.mi.com/font/zh/details/sc/) 字体由 [Xiaomi](https://www.mi.com/index.html) 开发并拥有版权。操作示意使用 WebXR Input Profiles Assets 项目的 Quest Touch Plus 控制器模型及 Three.js，授权和来源见[第三方资源说明](tools/readme_animation/THIRD_PARTY_NOTICES.md)。
 
 ## 免责声明
 
-本项目基于 GNU 通用公共许可证第 3 版（GPL-3.0）授权。我们不对其适用性、可靠性或准确性作出任何明示或暗示的保证。在法律允许的最大范围内, 作者和贡献者不承担任何因使用本软件而产生的直接、间接、偶然、特殊或后果性的损害赔偿责任。
+本项目基于 GNU 通用公共许可证第 3 版（GPL-3.0）授权。作者和贡献者不对软件的适用性、可靠性或准确性作出明示或暗示的保证。在法律允许的范围内，作者和贡献者不承担因使用软件产生的直接或间接损失。
 
-使用本项目需遵守所在地法律法规, 不得进行任何侵犯第三方知识产权的行为。因使用本项目而产生的数据和缓存应在24小时内清除, 超出 24 小时的使用需获得相关权利人的授权。
+使用本项目需遵守所在地法律法规，不得侵犯第三方知识产权。因使用本项目产生的数据和缓存应在 24 小时内清除，超出 24 小时的使用需获得相关权利人的授权。
 
 ## 隐私政策
 
-我们不收集任何用户数据, 不使用任何遥测组件。
-
-## 代码签名策略
-
-提交者: [贡献者](https://github.com/Predidit/Kazumi/graphs/contributors)
-审阅者: [所有者](https://github.com/Predidit)
-
-## 赞助
-
-
-| ![signpath](https://signpath.org/assets/favicon-50x50.png)                                                                                                                      | Free code signing on Windows provided by[SignPath.io](https://about.signpath.io/), certficate by [SignPath Foundation](https://signpath.org/) |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| <img src="https://kilo.ai/favicon/favicon.svg" width="50">                                                                                                                      | **Automatic PR review provided by [Kilo Code](https://kilo.ai/), sponsored by the [Kilo OSS Program](https://kilo.ai/oss)**                   |
-| <a href="https://m.do.co/c/0062035db3e4"><img src="https://opensource.nyc3.cdn.digitaloceanspaces.com/attribution/assets/SVG/DO_Logo_icon_blue.svg" width="50" height="50"></a> | **Cloud infrastructure is supported by [DigitalOcean](https://m.do.co/c/0062035db3e4)**                                                       |
-| <a href="https://fyrastack.com"><img src="https://fyrastack.com/logo.svg" width="50" height="50"></a>                                                                           | **Virtual machines provided by [Fyra Stack](https://fyrastack.com/)**                        |
-
-## 致谢
-
-特别感谢 [XpathSelector](https://github.com/simonkimi/xpath_selector) 这个优秀的项目是本项目的基石。
-
-特别感谢 [弹弹play](https://www.dandanplay.com/) 本项目使用了 弹弹play开放平台 以提供弹幕交互。
-
-特别感谢 [Bangumi](https://bangumi.tv/) 本项目使用了 Bangumi 开放 API 以提供番剧元数据。
-
-特别感谢 [Anime4K](https://github.com/bloc97/Anime4K) 本项目使用 Anime4K 进行实时超分。
-
-特别感谢 [SyncPlay](https://github.com/Syncplay/syncplay) 本项目使用 SyncPlay 协议并通过 SyncPlay 公共服务器实现一起看功能。
-
-特别感谢 [所有贡献者](https://github.com/Predidit/Kazumi/graphs/contributors) 本项目因为你们变得更好。
-
-特别感谢 [trace.moe](https://trace.moe) 本项目使用了 trace.moe 提供的图片识别番剧功能。
-
-感谢 [media-kit](https://github.com/media-kit/media-kit) 本项目跨平台媒体播放能力来自 media-kit。
-
-感谢 [avbuild](https://github.com/wang-bin/avbuild) 本项目使用了来自 avbuild 的树外补丁实现非标准视频流播放。
-
-感谢 [hive](https://github.com/isar/hive) 本项目持久化储存能力来自 hive。
+本项目不收集用户数据，也不使用遥测组件。

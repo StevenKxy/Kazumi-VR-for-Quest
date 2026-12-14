@@ -1,0 +1,13 @@
+{
+  "name": "kazumi-vr-readme-animation",
+  "private": true,
+  "description": "Render and export the Quest 3 controller and spatial-window README animations.",
+  "scripts": {
+    "gifs": "node render.cjs"
+  },
+  "dependencies": {
+    "gifenc": "1.0.3",
+    "playwright": "1.62.1",
+    "sharp": "0.35.5"
+  }
+}

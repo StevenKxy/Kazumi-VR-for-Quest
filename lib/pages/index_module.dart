@@ -84,20 +84,15 @@ final indexModule = createModule(
       )
       ..route(
         '/onboarding',
-        child: (context, state) => OnboardingPage(
-          pluginsController: inject<PluginsController>(),
-          myController: inject<MyController>(),
-        ),
+        child: (context, state) =>
+            OnboardingPage(pluginsController: inject<PluginsController>()),
         transition: TransitionType.none,
       )
       ..route(
         '/error',
         child: (context, state) => Scaffold(
           appBar: AppBar(title: const Text('Kazumi')),
-          body: const GeneralErrorWidget(
-            title: '初始化失败',
-            errMsg: '请重新启动应用后再试。',
-          ),
+          body: const GeneralErrorWidget(title: '初始化失败', errMsg: '请重新启动应用后再试。'),
         ),
       )
       ..module(tabModule)

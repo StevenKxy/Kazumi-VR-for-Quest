@@ -1,0 +1,120 @@
+import 'dart:ui' show PointerDeviceKind;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kazumi/bean/widget/kazumi_menu.dart';
+import 'package:kazumi/pages/player/player_panel_hold.dart';
+import 'package:kazumi/pages/settings/environment_settings.dart';
+import 'package:kazumi/services/platform/quest_theater.dart';
+
+void main() {
+  testWidgets('player submenus open on click only and keep the panel visible', (
+    tester,
+  ) async {
+    var held = false;
+    var picked = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topRight,
+            child: PlayerPanelHoldMenuAnchor(
+              acquirePlayerPanelHold: () {
+                held = true;
+                return PlayerPanelHold(onRelease: () => held = false);
+              },
+              onVisibilityChanged: (_) {},
+              builder: (_, toggle) =>
+                  TextButton(onPressed: toggle, child: const Text('更多选项')),
+              menuChildren: [
+                PlayerClickSubmenu(
+                  menuChildren: [
+                    PlayerClickSubmenu(
+                      menuChildren: [
+                        KazumiMenuItem(
+                          label: '湖畔星夜',
+                          onPressed: () => picked = true,
+                        ),
+                      ],
+                      child: const Text('内置全景'),
+                    ),
+                  ],
+                  child: const Text('空间设置'),
+                ),
+                PlayerClickSubmenu(
+                  menuChildren: [
+                    KazumiMenuItem(label: '15 分钟', onPressed: () {}),
+                  ],
+                  child: const Text('定时关闭'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    Future<void> tap(String label) async {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    await tap('更多选项');
+    final pointer = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await pointer.addPointer();
+    addTearDown(pointer.removePointer);
+    for (final (parent, child) in [('空间设置', '内置全景'), ('内置全景', '湖畔星夜')]) {
+      await pointer.moveTo(tester.getCenter(find.text(parent)));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text(child), findsNothing);
+      await tap(parent);
+      expect(find.text(child), findsOneWidget);
+      expect(held, isTrue);
+      await pointer.moveTo(tester.getCenter(find.text(child)));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text(child), findsOneWidget);
+      expect(find.text(parent), findsOneWidget);
+    }
+    await pointer.moveTo(tester.getCenter(find.text('定时关闭')));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('15 分钟'), findsNothing);
+    await tap('定时关闭');
+    expect(find.text('15 分钟'), findsOneWidget);
+    expect(find.text('内置全景'), findsNothing);
+    await tap('定时关闭');
+    expect(find.text('15 分钟'), findsNothing);
+    await tap('空间设置');
+    await tap('内置全景');
+    await tap('湖畔星夜');
+    expect(picked, isTrue);
+    expect(held, isFalse);
+    expect(find.text('空间设置'), findsNothing);
+  });
+
+  testWidgets('settings can change panoramas repeatedly outside playback', (
+    tester,
+  ) async {
+    final changes = <(String, Object?)>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(QuestTheater.channel, (call) async {
+      changes.add((call.method, call.arguments));
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(QuestTheater.channel, null),
+    );
+    await tester.pumpWidget(const MaterialApp(home: EnvironmentSettingsPage()));
+    for (final name in ['湖畔星夜', '山湖暮色', '暗场', '林间小径', '彩色透视']) {
+      await tester.ensureVisible(find.text(name));
+      await tester.tap(find.text(name));
+      await tester.pumpAndSettle();
+    }
+    expect(changes, [
+      ('builtinPanorama', 'lakeside_night'),
+      ('builtinPanorama', 'qwantani_dusk_1'),
+      ('panel', 'dark'),
+      ('builtinPanorama', 'monks_forest'),
+      ('panel', 'pass'),
+    ]);
+  });
+}

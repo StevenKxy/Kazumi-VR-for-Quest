@@ -25,7 +25,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:kazumi/pages/video/video_controller.dart';
-import 'package:window_manager/window_manager.dart';
 import 'package:canvas_danmaku/canvas_danmaku.dart';
 import 'package:kazumi/bean/dialog/dialog_helper.dart';
 import 'package:kazumi/pages/player/video_details_sheet.dart';
@@ -64,7 +63,7 @@ class PlayerItem extends StatefulWidget {
   final VoidCallback? onToggleSidePanel;
   final VoidCallback? onShowInfo;
   final Future<void> Function(int episode, {int currentRoad, int offset})
-      changeEpisode;
+  changeEpisode;
   final VoidCallback onBackPressed;
   final FocusNode keyboardFocus;
   final bool disableAnimations;
@@ -75,11 +74,7 @@ class PlayerItem extends StatefulWidget {
 }
 
 class _PlayerItemState extends State<PlayerItem>
-    with
-        WindowListener,
-        WidgetsBindingObserver,
-        TickerProviderStateMixin,
-        KazumiDialogOwner {
+    with WidgetsBindingObserver, TickerProviderStateMixin, KazumiDialogOwner {
   final _questSettings = GlobalKey<QuestPanelGroupState>();
   final _volumeStep = Stopwatch();
   int _volumeDirection = 0;
@@ -94,7 +89,7 @@ class _PlayerItemState extends State<PlayerItem>
   AudioController get _audioController => playerController.audioController;
   late final Map<String, PlayerShortcutAction> keyboardActions;
   late final Map<String, PlayerLongPressShortcutActions>
-      keyboardLongPressActions;
+  keyboardLongPressActions;
 
   late bool webDavEnable;
   late bool webDavEnableHistory;
@@ -104,11 +99,11 @@ class _PlayerItemState extends State<PlayerItem>
   late bool _border;
   late double _opacity;
   double get _fontSize => GStorage.getSetting(
-        SettingsKeys.danmakuFontSize,
-        context: SettingContext(
-          compactLayout: MediaQuery.sizeOf(context).shortestSide < 600,
-        ),
-      );
+    SettingsKeys.danmakuFontSize,
+    context: SettingContext(
+      compactLayout: MediaQuery.sizeOf(context).shortestSide < 600,
+    ),
+  );
   late double _danmakuArea;
   late bool _hideTop;
   late bool _hideBottom;
@@ -201,8 +196,9 @@ class _PlayerItemState extends State<PlayerItem>
     if (!Platform.isAndroid) {
       return;
     }
-    final bool autoEnterPIPEnabled =
-        GStorage.getSetting(SettingsKeys.androidAutoEnterPIP);
+    final bool autoEnterPIPEnabled = GStorage.getSetting(
+      SettingsKeys.androidAutoEnterPIP,
+    );
     try {
       await PipUtils.setAndroidAutoEnterPIPEnabled(autoEnterPIPEnabled);
     } catch (e) {
@@ -275,8 +271,8 @@ class _PlayerItemState extends State<PlayerItem>
     if (videoWidth > 0 && videoHeight > 0) {
       final double scale =
           (rect.width / videoWidth) < (rect.height / videoHeight)
-              ? rect.width / videoWidth
-              : rect.height / videoHeight;
+          ? rect.width / videoWidth
+          : rect.height / videoHeight;
       rect = Rect.fromCenter(
         center: rect.center,
         width: videoWidth * scale,
@@ -342,7 +338,9 @@ class _PlayerItemState extends State<PlayerItem>
   }
 
   void _scheduleAndroidPIPSourceRectSync() {
-    if (QuestTheater.enabled || !Platform.isAndroid || _pipSourceRectSyncScheduled) {
+    if (QuestTheater.enabled ||
+        !Platform.isAndroid ||
+        _pipSourceRectSyncScheduled) {
       return;
     }
     _pipSourceRectSyncScheduled = true;
@@ -363,12 +361,6 @@ class _PlayerItemState extends State<PlayerItem>
     if (Platform.isAndroid) {
       await _updateAndroidPIPActions(force: true);
       return;
-    }
-    if (isDesktop() && videoPageController.isPip) {
-      await PipUtils.enterDesktopPIPWindow(
-        width: playerController.debug.playerWidth,
-        height: playerController.debug.playerHeight,
-      );
     }
   }
 
@@ -460,8 +452,9 @@ class _PlayerItemState extends State<PlayerItem>
   }
 
   Future<void> handleShortcutForwardRepeat() async {
-    final double defaultShortcutForwardPlaySpeed =
-        GStorage.getSetting(SettingsKeys.defaultShortcutForwardPlaySpeed);
+    final double defaultShortcutForwardPlaySpeed = GStorage.getSetting(
+      SettingsKeys.defaultShortcutForwardPlaySpeed,
+    );
     if (playerController.playback.playerSpeed <
         defaultShortcutForwardPlaySpeed) {
       playerController.panel.showPlaySpeed = true;
@@ -493,9 +486,6 @@ class _PlayerItemState extends State<PlayerItem>
   void handleShortcutExitFullscreen() {
     if (videoPageController.isFullscreen) {
       unawaited(videoPageController.fullscreen.setFullscreen(false));
-    } else if (isDesktop() && !Platform.isMacOS) {
-      playerController.pause();
-      windowManager.hide();
     }
   }
 
@@ -523,11 +513,12 @@ class _PlayerItemState extends State<PlayerItem>
   }
 
   void _handleDoubleTap(PointerDeviceKind? pointerKind) {
-    if (!QuestTheater.enabled && shouldToggleFullscreenOnDoubleTap(
-      isDesktop: isDesktop(),
-      isPip: videoPageController.isPip,
-      pointerKind: pointerKind,
-    )) {
+    if (!QuestTheater.enabled &&
+        shouldToggleFullscreenOnDoubleTap(
+          isDesktop: isDesktop(),
+          isPip: videoPageController.isPip,
+          pointerKind: pointerKind,
+        )) {
       handleFullscreen();
       return;
     }
@@ -537,7 +528,8 @@ class _PlayerItemState extends State<PlayerItem>
   void _stepQuestVolume(double dy) {
     if (dy == 0) return;
     final direction = dy.sign.toInt();
-    if (_volumeDirection == direction && _volumeStep.elapsedMilliseconds < 135) {
+    if (_volumeDirection == direction &&
+        _volumeStep.elapsedMilliseconds < 135) {
       return;
     }
     _volumeDirection = direction;
@@ -546,9 +538,11 @@ class _PlayerItemState extends State<PlayerItem>
       ..start();
     _handleMouseScroller();
     // Small percentage changes truncate to the previous Android volume index.
-    unawaited(direction < 0
-        ? FlutterVolumeController.raiseVolume(null)
-        : FlutterVolumeController.lowerVolume(null));
+    unawaited(
+      direction < 0
+          ? FlutterVolumeController.raiseVolume(null)
+          : FlutterVolumeController.lowerVolume(null),
+    );
   }
 
   void _handleMouseScroller() {
@@ -707,8 +701,10 @@ class _PlayerItemState extends State<PlayerItem>
         ),
       );
     } catch (e) {
-      KazumiLogger()
-          .w('AudioController: failed to sync playback state', error: e);
+      KazumiLogger().w(
+        'AudioController: failed to sync playback state',
+        error: e,
+      );
     }
   }
 
@@ -741,8 +737,9 @@ class _PlayerItemState extends State<PlayerItem>
   Future<void> _finishInteractiveSeek({bool cancelled = false}) async {
     var completed = false;
     try {
-      completed = await playerController.seeking
-          .finishInteractiveSeek(cancelled: cancelled);
+      completed = await playerController.seeking.finishInteractiveSeek(
+        cancelled: cancelled,
+      );
     } catch (e) {
       KazumiLogger().e('PlayerController: interactive seek failed', error: e);
     }
@@ -763,9 +760,7 @@ class _PlayerItemState extends State<PlayerItem>
     playerTimer = getPlayerTimer();
   }
 
-  Future<void> _seekWithPlayerTimer(
-    Future<void> Function() seekAction,
-  ) async {
+  Future<void> _seekWithPlayerTimer(Future<void> Function() seekAction) async {
     playerTimer?.cancel();
     try {
       await seekAction();
@@ -856,7 +851,8 @@ class _PlayerItemState extends State<PlayerItem>
     final resume =
         playerController.playback.playing &&
         !playerController.syncplay.hasSession;
-    final sleepRemaining = TimedShutdownService().remainingSecondsNotifier.value;
+    final sleepRemaining =
+        TimedShutdownService().remainingSecondsNotifier.value;
     final sleepDeadline = sleepRemaining > 0
         ? DateTime.now().add(Duration(seconds: sleepRemaining))
         : null;
@@ -877,7 +873,8 @@ class _PlayerItemState extends State<PlayerItem>
             !videoPageController.loading &&
             !playerController.syncplay.hasSession &&
             (sleepDeadline == null || DateTime.now().isBefore(sleepDeadline)) &&
-            WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+            WidgetsBinding.instance.lifecycleState ==
+                AppLifecycleState.resumed &&
             (ModalRoute.of(context)?.isCurrent ?? false)) {
           await playerController.play(enableSync: false);
         }
@@ -916,47 +913,53 @@ class _PlayerItemState extends State<PlayerItem>
 
     // The mediacodec_embed renderer cannot apply super-resolution shaders.
     if (Platform.isAndroid && !QuestTheater.enabled) {
-      final String androidVideoRenderer =
-          GStorage.getSetting(SettingsKeys.androidVideoRenderer);
+      final String androidVideoRenderer = GStorage.getSetting(
+        SettingsKeys.androidVideoRenderer,
+      );
 
       if (androidVideoRenderer == 'mediacodec_embed') {
-        await KazumiDialog.show(builder: (context) {
-          return AlertDialog(
-            title: const Text('兼容性提示'),
-            content: const Text('MediaCodec 渲染器不支持超分辨率功能。\n\n'
-                '如需使用超分辨率，请在播放设置中将视频渲染器切换为 gpu 或 gpu-next。'),
-            actions: [
-              TextButton(
-                onPressed: () {
-                  KazumiDialog.dismiss(context: context);
-                },
-                child: const Text('确定'),
+        await KazumiDialog.show(
+          builder: (context) {
+            return AlertDialog(
+              title: const Text('兼容性提示'),
+              content: const Text(
+                'MediaCodec 渲染器不支持超分辨率功能。\n\n'
+                '如需使用超分辨率，请在播放设置中将视频渲染器切换为 gpu 或 gpu-next。',
               ),
-            ],
-          );
-        });
+              actions: [
+                TextButton(
+                  onPressed: () {
+                    KazumiDialog.dismiss(context: context);
+                  },
+                  child: const Text('确定'),
+                ),
+              ],
+            );
+          },
+        );
         return;
       }
     }
 
     SuperResolutionDialog dialog({
       ValueChanged<SuperResolutionSelection?>? onFinish,
-    }) =>
-        SuperResolutionDialog(
-          mode: playerController.playback.superResolutionMode,
-          shader: SuperResolutionShader.fromStorageValue(
-            GStorage.getSetting(SettingsKeys.superResolutionShader),
-          ),
-          onFinish: onFinish,
-        );
+    }) => SuperResolutionDialog(
+      mode: playerController.playback.superResolutionMode,
+      shader: SuperResolutionShader.fromStorageValue(
+        GStorage.getSetting(SettingsKeys.superResolutionShader),
+      ),
+      onFinish: onFinish,
+    );
 
     if (QuestTheater.enabled) {
       _questSettings.currentState?.open(
         QuestPanelKind.resolution,
-        (close) => dialog(onFinish: (selection) {
-          close();
-          unawaited(_applyResolution(selection));
-        }),
+        (close) => dialog(
+          onFinish: (selection) {
+            close();
+            unawaited(_applyResolution(selection));
+          },
+        ),
       );
       return;
     }
@@ -1079,12 +1082,14 @@ class _PlayerItemState extends State<PlayerItem>
     try {
       switch (type) {
         case 'up':
-          await playerController
-              .setVolume(playerController.playback.volume + 10);
+          await playerController.setVolume(
+            playerController.playback.volume + 10,
+          );
           break;
         case 'down':
-          await playerController
-              .setVolume(playerController.playback.volume - 10);
+          await playerController.setVolume(
+            playerController.playback.volume - 10,
+          );
           break;
         case 'mute':
           await playerController.toggleMute();
@@ -1101,8 +1106,9 @@ class _PlayerItemState extends State<PlayerItem>
 
   Future<void> setBrightness(double value) async {
     try {
-      await ScreenBrightnessPlatform.instance
-          .setApplicationScreenBrightness(value);
+      await ScreenBrightnessPlatform.instance.setApplicationScreenBrightness(
+        value,
+      );
     } catch (_) {}
   }
 
@@ -1111,13 +1117,15 @@ class _PlayerItemState extends State<PlayerItem>
     if (!_canHidePlayerPanel) {
       return;
     }
-    hideTimer =
-        Timer(Duration(milliseconds: playerControllerLayerDisappearTime), () {
-      if (mounted) {
-        hideVideoController();
-      }
-      hideTimer = null;
-    });
+    hideTimer = Timer(
+      Duration(milliseconds: playerControllerLayerDisappearTime),
+      () {
+        if (mounted) {
+          hideVideoController();
+        }
+        hideTimer = null;
+      },
+    );
   }
 
   void _cancelHideTimer() {
@@ -1176,8 +1184,10 @@ class _PlayerItemState extends State<PlayerItem>
       return;
     }
 
-    for (final danmaku
-        in playerController.danmaku.danmakusPlayedBetween(previous, position)) {
+    for (final danmaku in playerController.danmaku.danmakusPlayedBetween(
+      previous,
+      position,
+    )) {
       if (!_isDanmakuSourceEnabled(danmaku) ||
           myController.isDanmakuBlocked(danmaku.message)) {
         continue;
@@ -1229,7 +1239,9 @@ class _PlayerItemState extends State<PlayerItem>
         'position': playback.playerPosition.inMilliseconds,
         'speed': playback.playerSpeed,
         'danmaku': _floatingDanmaku && playerController.danmaku.danmakuOn,
-        'depthPercent': GStorage.getSetting(SettingsKeys.questDanmakuDepthPercent),
+        'depthPercent': GStorage.getSetting(
+          SettingsKeys.questDanmakuDepthPercent,
+        ),
       }),
     );
   }
@@ -1242,11 +1254,14 @@ class _PlayerItemState extends State<PlayerItem>
       _syncAudioServiceState();
       if (!playerController.panel.volumeSeeking) {
         if (isDesktop()) {
-          playerController.playback
-              .applyExternalVolume(playerController.playback.playerVolume);
+          playerController.playback.applyExternalVolume(
+            playerController.playback.playerVolume,
+          );
         }
       }
-      if (!QuestTheater.enabled && !isDesktop() && !playerController.panel.brightnessSeeking) {
+      if (!QuestTheater.enabled &&
+          !isDesktop() &&
+          !playerController.panel.brightnessSeeking) {
         ScreenBrightnessPlatform.instance.application.then((value) {
           if (!mounted) return;
           playerController.panel.brightness = value;
@@ -1284,8 +1299,10 @@ class _PlayerItemState extends State<PlayerItem>
           try {
             playerTimer!.cancel();
           } catch (_) {}
-          widget.changeEpisode(playingSelection.episode + 1,
-              currentRoad: playingSelection.road);
+          widget.changeEpisode(
+            playingSelection.episode + 1,
+            currentRoad: playingSelection.road,
+          );
         }
       }
       playerController.setSyncPlayCurrentPosition();
@@ -1293,13 +1310,15 @@ class _PlayerItemState extends State<PlayerItem>
   }
 
   void showDanmakuSwitch() {
-    unawaited(showDanmakuSourceSheet(
-      context,
-      bangumiId: videoPageController.bangumiItem.id,
-      initialKeyword: videoPageController.title,
-      danmakuController: playerController.danmaku,
-      onBeforeApply: videoPageController.cancelAutomaticDanmakuLoad,
-    ));
+    unawaited(
+      showDanmakuSourceSheet(
+        context,
+        bangumiId: videoPageController.bangumiItem.id,
+        initialKeyword: videoPageController.title,
+        danmakuController: playerController.danmaku,
+        onBeforeApply: videoPageController.cancelAutomaticDanmakuLoad,
+      ),
+    );
   }
 
   void showVideoInfo() {
@@ -1312,11 +1331,6 @@ class _PlayerItemState extends State<PlayerItem>
       playerController: playerController,
       changeEpisode: widget.changeEpisode,
     );
-  }
-
-  @override
-  void onWindowRestore() {
-    playerController.danmaku.canvasController.clear();
   }
 
   @override
@@ -1339,17 +1353,21 @@ class _PlayerItemState extends State<PlayerItem>
         (_) => _syncTheater(),
       );
       _syncTheater();
-      _danmakuModeChanges = GStorage.watchSettings(
-        [SettingsKeys.questFloatingDanmaku, SettingsKeys.questDanmakuDepthPercent],
-      ).listen((_) {
-        if (!mounted) return;
-        final previous = _floatingDanmaku;
-        _floatingDanmaku = GStorage.getSetting(SettingsKeys.questFloatingDanmaku);
-        _syncTheater();
-        if (previous == _floatingDanmaku) return;
-        playerController.danmaku.canvasController.clear();
-        unawaited(QuestTheater.channel.invokeMethod<void>('clear'));
-      });
+      _danmakuModeChanges =
+          GStorage.watchSettings([
+            SettingsKeys.questFloatingDanmaku,
+            SettingsKeys.questDanmakuDepthPercent,
+          ]).listen((_) {
+            if (!mounted) return;
+            final previous = _floatingDanmaku;
+            _floatingDanmaku = GStorage.getSetting(
+              SettingsKeys.questFloatingDanmaku,
+            );
+            _syncTheater();
+            if (previous == _floatingDanmaku) return;
+            playerController.danmaku.canvasController.clear();
+            unawaited(QuestTheater.channel.invokeMethod<void>('clear'));
+          });
     }
     _initKeyboardActions();
     _initPlayerMenu();
@@ -1422,28 +1440,32 @@ class _PlayerItemState extends State<PlayerItem>
     _danmakuColor = GStorage.getSetting(SettingsKeys.danmakuColor);
     _danmakuDuration = GStorage.getSetting(SettingsKeys.danmakuDuration);
     _danmakuLineHeight = GStorage.getSetting(SettingsKeys.danmakuLineHeight);
-    _danmakuBiliBiliSource =
-        GStorage.getSetting(SettingsKeys.danmakuBiliBiliSource);
+    _danmakuBiliBiliSource = GStorage.getSetting(
+      SettingsKeys.danmakuBiliBiliSource,
+    );
     _danmakuGamerSource = GStorage.getSetting(SettingsKeys.danmakuGamerSource);
-    _danmakuDanDanSource =
-        GStorage.getSetting(SettingsKeys.danmakuDanDanSource);
+    _danmakuDanDanSource = GStorage.getSetting(
+      SettingsKeys.danmakuDanDanSource,
+    );
     _danmakuFontWeight = GStorage.getSetting(SettingsKeys.danmakuFontWeight);
     _danmakuUseSystemFont = GStorage.getSetting(SettingsKeys.useSystemFont);
     _danmakuBorderSize = GStorage.getSetting(SettingsKeys.danmakuBorderSize);
     autoPlayNext = GStorage.getSetting(SettingsKeys.autoPlayNext);
     backgroundPlayback = GStorage.getSetting(SettingsKeys.backgroundPlayback);
-    brightnessVolumeGesture =
-        GStorage.getSetting(SettingsKeys.brightnessVolumeGesture);
-    playerControllerLayerDisappearTime =
-        GStorage.getSetting(SettingsKeys.playerControllerLayerDisappearTime);
-    longPressPlaySpeed =
-        GStorage.getSetting(SettingsKeys.defaultShortcutForwardPlaySpeed);
+    brightnessVolumeGesture = GStorage.getSetting(
+      SettingsKeys.brightnessVolumeGesture,
+    );
+    playerControllerLayerDisappearTime = GStorage.getSetting(
+      SettingsKeys.playerControllerLayerDisappearTime,
+    );
+    longPressPlaySpeed = GStorage.getSetting(
+      SettingsKeys.defaultShortcutForwardPlaySpeed,
+    );
     unawaited(_bindAudioService());
     playerTimer = getPlayerTimer();
     _lastDanmakuPosition = playerController.playback.playerPosition;
-    _danmakuPositionSubscription =
-        playerController.playback.positionStream.listen(_emitDanmakusPlayedTo);
-    windowManager.addListener(this);
+    _danmakuPositionSubscription = playerController.playback.positionStream
+        .listen(_emitDanmakusPlayedTo);
     showVideoController();
   }
 
@@ -1461,7 +1483,6 @@ class _PlayerItemState extends State<PlayerItem>
     _fullscreenListener();
     _playerSizeListener();
     WidgetsBinding.instance.removeObserver(this);
-    windowManager.removeListener(this);
     playerController.seeking.invalidateInteractiveSeek();
     playerTimer?.cancel();
     hideTimer?.cancel();
@@ -1487,7 +1508,8 @@ class _PlayerItemState extends State<PlayerItem>
           child: Container(
             color: Colors.black,
             child: MouseRegion(
-              cursor: (videoPageController.isFullscreen &&
+              cursor:
+                  (videoPageController.isFullscreen &&
                       !playerController.panel.showVideoController)
                   ? SystemMouseCursors.none
                   : SystemMouseCursors.basic,
@@ -1521,244 +1543,272 @@ class _PlayerItemState extends State<PlayerItem>
                   }
                 },
                 child: SizedBox.expand(
-                  child: Stack(alignment: Alignment.center, children: [
-                    if (QuestTheater.enabled) QuestPanelGroup(key: _questSettings),
-                    PlayerKeyboardShortcuts(
-                      focusScopeNode: widget.keyboardFocus,
-                      actions: keyboardActions,
-                      longPressActions: keyboardLongPressActions,
-                      isBlocked: () => _openPlayerMenuCount > 0,
-                    ),
-                    Center(
-                      key: _videoSurfaceKey,
-                      child: PlayerItemSurface(
-                        playerController: playerController,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      if (QuestTheater.enabled)
+                        QuestPanelGroup(key: _questSettings),
+                      PlayerKeyboardShortcuts(
+                        focusScopeNode: widget.keyboardFocus,
+                        actions: keyboardActions,
+                        longPressActions: keyboardLongPressActions,
+                        isBlocked: () => _openPlayerMenuCount > 0,
                       ),
-                    ),
-                    (playerController.playback.isBuffering ||
-                            videoPageController.loading)
-                        ? const Positioned.fill(
-                            child: Center(
-                              child: CircularProgressIndicator(),
-                            ),
-                          )
-                        : Container(),
-                    GestureDetector(
-                      onTapDown: (details) {
-                        _lastTapPointerKind = details.kind;
-                      },
-                      onTap: () {
-                        _handleTap(_lastTapPointerKind);
-                        _lastTapPointerKind = null;
-                      },
-                      onTapCancel: () {
-                        _lastTapPointerKind = null;
-                      },
-                      onDoubleTapDown: (playerController.panel.lockPanel)
-                          ? null
-                          : (details) {
-                              _lastDoubleTapPointerKind = details.kind;
-                            },
-                      onDoubleTap: (playerController.panel.lockPanel)
-                          ? null
-                          : () {
-                              _handleDoubleTap(
-                                _lastDoubleTapPointerKind ??
-                                    _lastTapPointerKind,
-                              );
-                              _lastDoubleTapPointerKind = null;
-                              _lastTapPointerKind = null;
-                            },
-                      onLongPressStart: (_) {
-                        if (playerController.panel.lockPanel) {
-                          return;
-                        }
-                        setState(() {
-                          playerController.panel.showPlaySpeed = true;
-                        });
-                        lastPlayerSpeed = playerController.playback.playerSpeed;
-                        setPlaybackSpeed(longPressPlaySpeed);
-                      },
-                      onLongPressEnd: (_) {
-                        if (playerController.panel.lockPanel) {
-                          return;
-                        }
-                        setState(() {
-                          playerController.panel.showPlaySpeed = false;
-                        });
-                        setPlaybackSpeed(lastPlayerSpeed);
-                      },
-                      child: Container(
-                        color: Colors.transparent,
-                        width: double.infinity,
-                        height: double.infinity,
-                      ),
-                    ),
-                    Positioned.fill(
-                      child: DanmakuScreen(
-                        key: _danmuKey,
-                        createdController: (DanmakuController e) {
-                          playerController.danmaku.canvasController = e;
-                          WidgetsBinding.instance.addPostFrameCallback((_) {
-                            playerController.updateDanmakuSpeed();
-                          });
-                        },
-                        option: DanmakuOption(
-                          hideTop: _hideTop,
-                          hideScroll: _hideScroll,
-                          hideBottom: _hideBottom,
-                          area: _danmakuArea,
-                          opacity: _opacity,
-                          fontSize: _fontSize,
-                          // Speed scaling is applied after canvas creation.
-                          duration: _danmakuDuration,
-                          lineHeight: _danmakuLineHeight,
-                          strokeWidth: _border ? _danmakuBorderSize : 0.0,
-                          fontWeight: _danmakuFontWeight,
-                          massiveMode: _massiveMode,
-                          fontFamily: _danmakuUseSystemFont
-                              ? null
-                              : customAppFontFamily,
+                      Center(
+                        key: _videoSurfaceKey,
+                        child: PlayerItemSurface(
+                          playerController: playerController,
                         ),
                       ),
-                    ),
-                    Positioned.fill(
-                      child: PlayerScreenshotFeedbackOverlay(
-                        animation: _screenshotFeedbackAnimation,
+                      (playerController.playback.isBuffering ||
+                              videoPageController.loading)
+                          ? const Positioned.fill(
+                              child: Center(child: CircularProgressIndicator()),
+                            )
+                          : Container(),
+                      GestureDetector(
+                        onTapDown: (details) {
+                          _lastTapPointerKind = details.kind;
+                        },
+                        onTap: () {
+                          _handleTap(_lastTapPointerKind);
+                          _lastTapPointerKind = null;
+                        },
+                        onTapCancel: () {
+                          _lastTapPointerKind = null;
+                        },
+                        onDoubleTapDown: (playerController.panel.lockPanel)
+                            ? null
+                            : (details) {
+                                _lastDoubleTapPointerKind = details.kind;
+                              },
+                        onDoubleTap: (playerController.panel.lockPanel)
+                            ? null
+                            : () {
+                                _handleDoubleTap(
+                                  _lastDoubleTapPointerKind ??
+                                      _lastTapPointerKind,
+                                );
+                                _lastDoubleTapPointerKind = null;
+                                _lastTapPointerKind = null;
+                              },
+                        onLongPressStart: (_) {
+                          if (playerController.panel.lockPanel) {
+                            return;
+                          }
+                          setState(() {
+                            playerController.panel.showPlaySpeed = true;
+                          });
+                          lastPlayerSpeed =
+                              playerController.playback.playerSpeed;
+                          setPlaybackSpeed(longPressPlaySpeed);
+                        },
+                        onLongPressEnd: (_) {
+                          if (playerController.panel.lockPanel) {
+                            return;
+                          }
+                          setState(() {
+                            playerController.panel.showPlaySpeed = false;
+                          });
+                          setPlaybackSpeed(lastPlayerSpeed);
+                        },
+                        child: Container(
+                          color: Colors.transparent,
+                          width: double.infinity,
+                          height: double.infinity,
+                        ),
                       ),
-                    ),
-                    (Platform.isAndroid &&
-                            (videoPageController.isPip || _pipEnterRequested))
-                        ? const SizedBox.shrink()
-                        : PlayerItemPanel(
-                            fillsWindow: widget.fillsWindow,
-                            playerController: playerController,
-                            videoPageController: videoPageController,
-                            onBackPressed: widget.onBackPressed,
-                            setPlaybackSpeed: setPlaybackSpeed,
-                            showDanmakuSwitch: showDanmakuSwitch,
-                            onToggleSidePanel: widget.onToggleSidePanel,
-                            onShowInfo: widget.onShowInfo,
-                            onShowDanmakuSettings: QuestTheater.enabled
-                                ? _showQuestDanmakuSettings
-                                : null,
-                            handleFullscreen: handleFullscreen,
-                            enterAndroidPictureInPicture:
-                                enterAndroidPictureInPicture,
-                            handleProgressBarDragStart:
-                                handleProgressBarDragStart,
-                            handleProgressBarDragEnd: handleProgressBarDragEnd,
-                            showSuperResolutionDialog:
-                                showSuperResolutionDialog,
-                            onNextEpisode: () => handlePreNextEpisode('next'),
-                            panelVisibilityController:
-                                _panelVisibilityController,
-                            keyboardFocus: widget.keyboardFocus,
-                            acquirePlayerPanelHold: acquirePlayerPanelHold,
-                            onMenuVisibilityChanged:
-                                _handlePlayerMenuVisibilityChanged,
-                            handleDanmaku: handleDanmaku,
-                            showVideoInfo: showVideoInfo,
-                            showSyncPlayPanel: showSyncPlayPanel,
-                            pauseForTimedShutdown: widget.pauseForTimedShutdown,
-                            disableAnimations: widget.disableAnimations,
-                            handleScreenShot: handleScreenshot,
-                            showScreenshotCandidates: showScreenshotCandidates,
-                            skipOP: skipOP,
+                      Positioned.fill(
+                        child: DanmakuScreen(
+                          key: _danmuKey,
+                          createdController: (DanmakuController e) {
+                            playerController.danmaku.canvasController = e;
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              playerController.updateDanmakuSpeed();
+                            });
+                          },
+                          option: DanmakuOption(
+                            hideTop: _hideTop,
+                            hideScroll: _hideScroll,
+                            hideBottom: _hideBottom,
+                            area: _danmakuArea,
+                            opacity: _opacity,
+                            fontSize: _fontSize,
+                            // Speed scaling is applied after canvas creation.
+                            duration: _danmakuDuration,
+                            lineHeight: _danmakuLineHeight,
+                            strokeWidth: _border ? _danmakuBorderSize : 0.0,
+                            fontWeight: _danmakuFontWeight,
+                            massiveMode: _massiveMode,
+                            fontFamily: _danmakuUseSystemFont
+                                ? null
+                                : customAppFontFamily,
                           ),
-                    Positioned.fill(
-                      left: 16,
-                      top: 25,
-                      right: 15,
-                      bottom: 15,
-                      child: (isDesktop() || playerController.panel.lockPanel)
-                          ? Container()
-                          : PlayerGestureDetector(
-                              onSeekStart: () {
-                                playerController.panel.seekDirection = 0;
-                                playerController.panel.seekCancelPending = false;
-                                _beginInteractiveSeek();
-                              },
-                              onSeekUpdate: (delta, cancelPending) {
-                                playerController.panel.showSeekTime = true;
-                                playerController.panel.seekCancelPending =
-                                    cancelPending;
-                                if (delta == 0) return;
-                                playerController.panel.seekDirection =
-                                    delta > 0 ? 1 : -1;
-                                final double scale =
-                                    180000 / MediaQuery.sizeOf(context).width;
-                                playerController.seeking.updateInteractiveSeek(
-                                  playerController.playback.currentPosition +
-                                      Duration(
-                                        milliseconds:
-                                            (delta * scale).round(),
-                                      ),
-                                );
-                              },
-                              onSeekEnd: (cancelled) {
-                                playerController.panel.showSeekTime = false;
-                                playerController.panel.seekCancelPending = false;
-                                playerController.panel.seekDirection = 0;
-                                unawaited(
-                                  _finishInteractiveSeek(cancelled: cancelled),
-                                );
-                              },
-                              onVerticalDragUpdate:
-                                  (DragUpdateDetails details) async {
-                                if (!brightnessVolumeGesture) {
-                                  return;
-                                }
-                                final double totalWidth =
-                                    MediaQuery.sizeOf(context).width;
-                                final double totalHeight =
-                                    MediaQuery.sizeOf(context).height;
-                                final double tapPosition =
-                                    details.localPosition.dx;
-                                final double sectionWidth = totalWidth / 2;
-                                final double delta = details.delta.dy;
-
-                                if (tapPosition < sectionWidth) {
-                                  if (QuestTheater.enabled) return;
-                                  playerController.panel.brightnessSeeking =
-                                      true;
-                                  _showBrightnessAdjustmentHud();
-                                  final double level = (totalHeight) * 2;
-                                  final double brightness =
-                                      playerController.panel.brightness -
-                                          delta / level;
-                                  final double result =
-                                      brightness.clamp(0.0, 1.0);
-                                  setBrightness(result);
-                                  playerController.panel.brightness = result;
-                                } else {
-                                  _showVolumeAdjustmentHud();
-                                  if (!playerController.panel.volumeSeeking) {
-                                    playerController.panel.volumeSeeking = true;
-                                    playerController.playback
-                                        .invalidatePreciseVolume();
-                                  }
-                                  final double baseVolume = playerController
-                                              .playback.preciseVolume >=
-                                          0
-                                      ? playerController.playback.preciseVolume
-                                      : playerController.playback.volume;
-                                  final double level = (totalHeight) * 0.03;
-                                  final double volume =
-                                      baseVolume - delta / level;
-                                  playerController
-                                      .setVolumeDuringGesture(volume);
-                                }
-                              },
-                              onVerticalDragEnd: (_) {
-                                _finishAdjustmentGesture();
-                              },
-                              onVerticalDragCancel: () {
-                                _finishAdjustmentGesture();
-                              },
+                        ),
+                      ),
+                      Positioned.fill(
+                        child: PlayerScreenshotFeedbackOverlay(
+                          animation: _screenshotFeedbackAnimation,
+                        ),
+                      ),
+                      (Platform.isAndroid &&
+                              (videoPageController.isPip || _pipEnterRequested))
+                          ? const SizedBox.shrink()
+                          : PlayerItemPanel(
+                              fillsWindow: widget.fillsWindow,
+                              playerController: playerController,
+                              videoPageController: videoPageController,
+                              onBackPressed: widget.onBackPressed,
+                              setPlaybackSpeed: setPlaybackSpeed,
+                              showDanmakuSwitch: showDanmakuSwitch,
+                              onToggleSidePanel: widget.onToggleSidePanel,
+                              onShowInfo: widget.onShowInfo,
+                              onShowDanmakuSettings: QuestTheater.enabled
+                                  ? _showQuestDanmakuSettings
+                                  : null,
+                              handleFullscreen: handleFullscreen,
+                              enterAndroidPictureInPicture:
+                                  enterAndroidPictureInPicture,
+                              handleProgressBarDragStart:
+                                  handleProgressBarDragStart,
+                              handleProgressBarDragEnd:
+                                  handleProgressBarDragEnd,
+                              showSuperResolutionDialog:
+                                  showSuperResolutionDialog,
+                              onNextEpisode: () => handlePreNextEpisode('next'),
+                              panelVisibilityController:
+                                  _panelVisibilityController,
+                              keyboardFocus: widget.keyboardFocus,
+                              acquirePlayerPanelHold: acquirePlayerPanelHold,
+                              onMenuVisibilityChanged:
+                                  _handlePlayerMenuVisibilityChanged,
+                              handleDanmaku: handleDanmaku,
+                              showVideoInfo: showVideoInfo,
+                              showSyncPlayPanel: showSyncPlayPanel,
+                              pauseForTimedShutdown:
+                                  widget.pauseForTimedShutdown,
+                              disableAnimations: widget.disableAnimations,
+                              handleScreenShot: handleScreenshot,
+                              showScreenshotCandidates:
+                                  showScreenshotCandidates,
+                              skipOP: skipOP,
                             ),
-                    ),
-                  ]),
+                      Positioned.fill(
+                        left: 16,
+                        top: 25,
+                        right: 15,
+                        bottom: 15,
+                        child: (isDesktop() || playerController.panel.lockPanel)
+                            ? Container()
+                            : PlayerGestureDetector(
+                                onSeekStart: () {
+                                  playerController.panel.seekDirection = 0;
+                                  playerController.panel.seekCancelPending =
+                                      false;
+                                  _beginInteractiveSeek();
+                                },
+                                onSeekUpdate: (delta, cancelPending) {
+                                  playerController.panel.showSeekTime = true;
+                                  playerController.panel.seekCancelPending =
+                                      cancelPending;
+                                  if (delta == 0) return;
+                                  playerController.panel.seekDirection =
+                                      delta > 0 ? 1 : -1;
+                                  final double scale =
+                                      180000 / MediaQuery.sizeOf(context).width;
+                                  playerController.seeking
+                                      .updateInteractiveSeek(
+                                        playerController
+                                                .playback
+                                                .currentPosition +
+                                            Duration(
+                                              milliseconds: (delta * scale)
+                                                  .round(),
+                                            ),
+                                      );
+                                },
+                                onSeekEnd: (cancelled) {
+                                  playerController.panel.showSeekTime = false;
+                                  playerController.panel.seekCancelPending =
+                                      false;
+                                  playerController.panel.seekDirection = 0;
+                                  unawaited(
+                                    _finishInteractiveSeek(
+                                      cancelled: cancelled,
+                                    ),
+                                  );
+                                },
+                                onVerticalDragUpdate:
+                                    (DragUpdateDetails details) async {
+                                      if (!brightnessVolumeGesture) {
+                                        return;
+                                      }
+                                      final double totalWidth =
+                                          MediaQuery.sizeOf(context).width;
+                                      final double totalHeight =
+                                          MediaQuery.sizeOf(context).height;
+                                      final double tapPosition =
+                                          details.localPosition.dx;
+                                      final double sectionWidth =
+                                          totalWidth / 2;
+                                      final double delta = details.delta.dy;
+
+                                      if (tapPosition < sectionWidth) {
+                                        if (QuestTheater.enabled) return;
+                                        playerController
+                                                .panel
+                                                .brightnessSeeking =
+                                            true;
+                                        _showBrightnessAdjustmentHud();
+                                        final double level = (totalHeight) * 2;
+                                        final double brightness =
+                                            playerController.panel.brightness -
+                                            delta / level;
+                                        final double result = brightness.clamp(
+                                          0.0,
+                                          1.0,
+                                        );
+                                        setBrightness(result);
+                                        playerController.panel.brightness =
+                                            result;
+                                      } else {
+                                        _showVolumeAdjustmentHud();
+                                        if (!playerController
+                                            .panel
+                                            .volumeSeeking) {
+                                          playerController.panel.volumeSeeking =
+                                              true;
+                                          playerController.playback
+                                              .invalidatePreciseVolume();
+                                        }
+                                        final double baseVolume =
+                                            playerController
+                                                    .playback
+                                                    .preciseVolume >=
+                                                0
+                                            ? playerController
+                                                  .playback
+                                                  .preciseVolume
+                                            : playerController.playback.volume;
+                                        final double level =
+                                            (totalHeight) * 0.03;
+                                        final double volume =
+                                            baseVolume - delta / level;
+                                        playerController.setVolumeDuringGesture(
+                                          volume,
+                                        );
+                                      }
+                                    },
+                                onVerticalDragEnd: (_) {
+                                  _finishAdjustmentGesture();
+                                },
+                                onVerticalDragCancel: () {
+                                  _finishAdjustmentGesture();
+                                },
+                              ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

@@ -16,8 +16,8 @@ class DownloadRecordCard extends StatelessWidget {
     required this.record,
     required this.expanded,
     required this.onToggle,
-    required this.onResumeAll,
-    required this.onDeleteAll,
+    this.onResumeAll,
+    this.onDeleteAll,
     required this.totalSpeed,
     required this.episodeTileBuilder,
   });
@@ -25,8 +25,8 @@ class DownloadRecordCard extends StatelessWidget {
   final DownloadRecord record;
   final bool expanded;
   final VoidCallback onToggle;
-  final VoidCallback onResumeAll;
-  final VoidCallback onDeleteAll;
+  final VoidCallback? onResumeAll;
+  final VoidCallback? onDeleteAll;
   final double totalSpeed;
 
   final List<Widget> Function() episodeTileBuilder;
@@ -37,25 +37,28 @@ class DownloadRecordCard extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     final episodes = record.episodes.values;
     final totalCount = episodes.length;
-    final completedCount =
-        episodes.where((e) => e.status == DownloadStatus.completed).length;
+    final completedCount = episodes
+        .where((e) => e.status == DownloadStatus.completed)
+        .length;
     final activeCount = episodes
-        .where((e) =>
-            e.status == DownloadStatus.downloading ||
-            e.status == DownloadStatus.resolving ||
-            e.status == DownloadStatus.pending)
+        .where(
+          (e) =>
+              e.status == DownloadStatus.downloading ||
+              e.status == DownloadStatus.resolving ||
+              e.status == DownloadStatus.pending,
+        )
         .length;
     final aggregateProgress = totalCount == 0
         ? 0.0
         : episodes.fold<double>(
-              0,
-              (sum, e) =>
-                  sum +
-                  (e.status == DownloadStatus.completed
-                      ? 1.0
-                      : e.progressPercent),
-            ) /
-            totalCount;
+                0,
+                (sum, e) =>
+                    sum +
+                    (e.status == DownloadStatus.completed
+                        ? 1.0
+                        : e.progressPercent),
+              ) /
+              totalCount;
     final allCompleted = completedCount >= totalCount;
 
     var meta = '$completedCount/$totalCount 已完成';
@@ -94,8 +97,9 @@ class DownloadRecordCard extends StatelessWidget {
                       children: [
                         Text(
                           record.bangumiName,
-                          style: textTheme.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
+                          style: textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -121,23 +125,26 @@ class DownloadRecordCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  KazumiMenuButton(
-                    animated: false,
-                    builder: (context, toggle) => IconButton(
-                      icon: Icon(Icons.more_vert,
-                          color: colorScheme.onSurfaceVariant),
-                      tooltip: '更多操作',
-                      onPressed: toggle,
-                    ),
-                    menuChildren: [
-                      KazumiMenuItem(label: '全部开始', onPressed: onResumeAll),
-                      KazumiMenuItem(
-                        label: '全部删除',
-                        destructive: true,
-                        onPressed: onDeleteAll,
+                  if (onResumeAll != null && onDeleteAll != null)
+                    KazumiMenuButton(
+                      animated: false,
+                      builder: (context, toggle) => IconButton(
+                        icon: Icon(
+                          Icons.more_vert,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                        tooltip: '更多操作',
+                        onPressed: toggle,
                       ),
-                    ],
-                  ),
+                      menuChildren: [
+                        KazumiMenuItem(label: '全部开始', onPressed: onResumeAll),
+                        KazumiMenuItem(
+                          label: '全部删除',
+                          destructive: true,
+                          onPressed: onDeleteAll,
+                        ),
+                      ],
+                    ),
                   Padding(
                     padding: const EdgeInsets.all(8),
                     child: AnimatedRotation(
@@ -196,7 +203,8 @@ class DownloadEpisodeTile extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final isError = episode.status == DownloadStatus.failed;
-    final showProgress = episode.status == DownloadStatus.downloading ||
+    final showProgress =
+        episode.status == DownloadStatus.downloading ||
         (episode.status == DownloadStatus.paused &&
             episode.progressPercent > 0);
 

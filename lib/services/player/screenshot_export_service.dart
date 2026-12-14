@@ -1,16 +1,24 @@
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:kazumi/services/download/download_directory_service.dart';
+import 'package:kazumi/services/platform/quest_theater.dart';
 import 'package:kazumi/services/player/screenshot_candidate.dart';
 import 'package:path/path.dart' as path;
 
 class ScreenshotExportService {
   const ScreenshotExportService();
 
-  Future<String?> chooseDestination() => FilePicker.platform.getDirectoryPath(
-    dialogTitle: '选择截图保存文件夹',
-    lockParentWindow: true,
-  );
+  Future<String?> chooseDestination() {
+    const title = '选择截图保存文件夹';
+    if (QuestTheater.enabled) {
+      return DownloadDirectoryService().pickDirectory(title: title);
+    }
+    return FilePicker.platform.getDirectoryPath(
+      dialogTitle: title,
+      lockParentWindow: true,
+    );
+  }
 
   Future<void> write(ScreenshotCandidate item, String location) async {
     final name = _fileName(item);

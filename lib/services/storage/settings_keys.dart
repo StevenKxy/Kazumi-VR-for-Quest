@@ -58,11 +58,6 @@ class SettingsKeys {
     true,
     group: SettingGroup.misc,
   );
-  static const autoUpdate = SettingKey<bool>(
-    _SettingBoxKey.autoUpdate,
-    true,
-    group: SettingGroup.update,
-  );
   static const checkPluginUpdateOnStartup = SettingKey<bool>(
     'checkPluginUpdateOnStartup',
     true,
@@ -103,6 +98,7 @@ class SettingsKeys {
     true,
     group: SettingGroup.danmaku,
   );
+
   /// Off on desktop and on on mobile, like the B 站 client.
   static final pauseOnDanmakuEdit = SettingKey<bool>(
     'pauseOnDanmakuEdit',
@@ -163,7 +159,7 @@ class SettingsKeys {
   );
   static const questDanmakuDepthPercent = SettingKey<int>(
     'questDanmakuDepthPercent',
-    4,
+    24,
     group: SettingGroup.danmaku,
   );
   static const questFloatingDanmaku = SettingKey<bool>(
@@ -373,20 +369,10 @@ class SettingsKeys {
     null,
     group: SettingGroup.player,
   );
-  static const showWindowButton = SettingKey<bool>(
-    _SettingBoxKey.showWindowButton,
-    false,
-    group: SettingGroup.theme,
-  );
   static const useDynamicColor = SettingKey<bool>(
     _SettingBoxKey.useDynamicColor,
     false,
     group: SettingGroup.theme,
-  );
-  static const exitBehavior = SettingKey<int>(
-    _SettingBoxKey.exitBehavior,
-    2,
-    group: SettingGroup.interface,
   );
   static const playerDebugMode = SettingKey<bool>(
     _SettingBoxKey.playerDebugMode,
@@ -513,22 +499,15 @@ class SettingsKeys {
     true,
     group: SettingGroup.download,
   );
+  static const questLibraryDirectory = SettingKey<String>(
+    'questLibraryDirectory',
+    '',
+    group: SettingGroup.download,
+  );
   static const downloadDirectory = SettingKey<String>(
     _SettingBoxKey.downloadDirectory,
     '',
     group: SettingGroup.download,
-  );
-  // macOS only: security-scoped bookmark that keeps downloadDirectory
-  // writable across app restarts under the sandbox.
-  static const downloadDirectoryBookmark = SettingKey<String>(
-    'downloadDirectoryBookmark',
-    '',
-    group: SettingGroup.download,
-  );
-  static const shortcutDialogShown = SettingKey<bool>(
-    _SettingBoxKey.shortcutDialogShown,
-    false,
-    group: SettingGroup.misc,
   );
   static const onboardingCompleted = SettingKey<bool>(
     'onboardingCompleted',
@@ -595,7 +574,6 @@ class SettingsKeys {
     hAenable,
     hardwareDecoder,
     searchEnhanceEnable,
-    autoUpdate,
     checkPluginUpdateOnStartup,
     alwaysOntop,
     defaultPlaySpeed,
@@ -657,9 +635,7 @@ class SettingsKeys {
     webDavPassword,
     lowMemoryMode,
     lowMemoryPolicy,
-    showWindowButton,
     useDynamicColor,
-    exitBehavior,
     playerDebugMode,
     syncPlayEndPoint,
     syncPlayUserName,
@@ -686,8 +662,7 @@ class SettingsKeys {
     downloadParallelSegments,
     downloadDanmaku,
     downloadDirectory,
-    downloadDirectoryBookmark,
-    shortcutDialogShown,
+    questLibraryDirectory,
     onboardingCompleted,
     bangumiSyncEnable,
     bangumiAccessToken,
@@ -705,7 +680,7 @@ class SettingsKeys {
   static List<SettingKey<Object?>> byGroup(SettingGroup group) {
     return [
       for (final key in all)
-        if (key.group == group) key
+        if (key.group == group) key,
     ];
   }
 
@@ -720,7 +695,6 @@ class _SettingBoxKey {
   static const String hAenable = 'hAenable',
       hardwareDecoder = 'hardwareDecoder',
       searchEnhanceEnable = 'searchEnhanceEnable',
-      autoUpdate = 'autoUpdate',
       alwaysOntop = 'alwaysOntop',
       defaultPlaySpeed = 'defaultPlaySpeed',
       defaultShortcutForwardPlaySpeed = 'defaultShortcutForwardPlaySpeed',
@@ -768,9 +742,7 @@ class _SettingBoxKey {
       webDavUsername = 'webDavUsername',
       webDavPassword = 'webDavPasswd',
       lowMemoryMode = 'lowMemoryMode',
-      showWindowButton = 'showWindowButton',
       useDynamicColor = 'useDynamicColor',
-      exitBehavior = 'exitBehavior',
       playerDebugMode = 'playerDebugMode',
       syncPlayEndPoint = 'syncPlayEndPoint',
       androidEnableOpenSLES = 'androidEnableOpenSLES',
@@ -794,7 +766,6 @@ class _SettingBoxKey {
       downloadParallelSegments = 'downloadParallelSegments',
       downloadDanmaku = 'downloadDanmaku',
       downloadDirectory = 'downloadDirectory',
-      shortcutDialogShown = 'shortcutDialogShown',
       bangumiSyncEnable = 'bangumiSyncEnable',
       bangumiAccessToken = 'bangumiAccessToken',
       bangumiSyncPriority = 'bangumiSyncPriority',

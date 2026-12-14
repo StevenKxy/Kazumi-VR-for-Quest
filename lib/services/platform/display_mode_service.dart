@@ -2,8 +2,6 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:kazumi/services/logging/logger.dart';
-import 'package:kazumi/utils/device.dart';
-import 'package:window_manager/window_manager.dart';
 
 class DisplayModeService {
   DisplayModeService._();
@@ -16,20 +14,17 @@ class DisplayModeService {
 
   static Future<void> applyVideoFullscreen(bool fullscreen) {
     return _pendingFullscreen = _pendingFullscreen.then((_) async {
-      if (isDesktop()) {
-        await _attempt(() => windowManager.setFullScreen(fullscreen));
-        return;
-      }
-
       // Restore system orientation on exit, including an existing landscape.
-      await _attempt(() => SystemChrome.setPreferredOrientations(
-            fullscreen
-                ? [
-                    DeviceOrientation.landscapeLeft,
-                    DeviceOrientation.landscapeRight
-                  ]
-                : [],
-          ));
+      await _attempt(
+        () => SystemChrome.setPreferredOrientations(
+          fullscreen
+              ? [
+                  DeviceOrientation.landscapeLeft,
+                  DeviceOrientation.landscapeRight,
+                ]
+              : [],
+        ),
+      );
     });
   }
 
@@ -58,21 +53,20 @@ class DisplayModeService {
     // Rotation acknowledgements must not delay immersion or route cleanup.
     late final Future<void> request;
     request = (_pendingSystemBars ?? Future<void>.value())
-        .then((_) => _attempt(() async {
-              if (Platform.isAndroid) {
-                await _intentChannel.invokeMethod(
-                    'setSystemBarsHidden', hidden);
-              } else if (Platform.isIOS) {
-                await SystemChrome.setEnabledSystemUIMode(
-                  hidden
-                      ? SystemUiMode.immersiveSticky
-                      : SystemUiMode.edgeToEdge,
-                );
-              }
-            }))
+        .then(
+          (_) => _attempt(() async {
+            if (Platform.isAndroid) {
+              await _intentChannel.invokeMethod('setSystemBarsHidden', hidden);
+            } else if (Platform.isIOS) {
+              await SystemChrome.setEnabledSystemUIMode(
+                hidden ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+              );
+            }
+          }),
+        )
         .whenComplete(() {
-      if (identical(_pendingSystemBars, request)) _pendingSystemBars = null;
-    });
+          if (identical(_pendingSystemBars, request)) _pendingSystemBars = null;
+        });
     return _pendingSystemBars = request;
   }
 
@@ -80,8 +74,11 @@ class DisplayModeService {
     try {
       await operation();
     } catch (error, stackTrace) {
-      KazumiLogger().e('Display: failed to apply video display mode',
-          error: error, stackTrace: stackTrace);
+      KazumiLogger().e(
+        'Display: failed to apply video display mode',
+        error: error,
+        stackTrace: stackTrace,
+      );
     }
   }
 }

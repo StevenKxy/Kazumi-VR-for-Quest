@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<style>
+  body { margin: 0; background: #edf2f1; }
+  canvas { display: block; width: min(100%, 960px); height: auto; margin: auto; }
+</style>
+<canvas width="640" height="480"></canvas>
+<script>
+const canvas = document.querySelector('canvas')
+const c = canvas.getContext('2d')
+const tau = Math.PI * 2
+const lerp = (a, b, t) => a + (b - a) * t
+function ease(t, start, end) {
+  const x = Math.max(0, Math.min(1, (t - start) / (end - start)))
+  return x * x * (3 - 2 * x)
+}
+function rounded(x, y, width, height, radius, color) {
+  c.beginPath()
+  c.roundRect(x, y, width, height, radius)
+  c.fillStyle = color
+  c.fill()
+}
+function circle(x, y, radius, color) {
+  c.beginPath()
+  c.arc(x, y, radius, 0, tau)
+  c.fillStyle = color
+  c.fill()
+}
+function line(points, color, width = 2) {
+  c.beginPath()
+  for (const [x, y] of points) c.lineTo(x, y)
+  c.strokeStyle = color
+  c.lineWidth = width
+  c.lineJoin = c.lineCap = 'round'
+  c.stroke()
+}
+function controls(active) {
+  const white = '#f6fffb'
+  c.fillStyle = '#0c2e2cec'
+  c.fillRect(0, 164, 346, 46)
+  rounded(17, 169, 312, 2.5, 1, '#71918b')
+  rounded(17, 169, 130, 2.5, 1, '#95efda')
+  circle(147, 170, 3.6, '#95efda')
+  rounded(19, 182, 3, 12, 1, white)
+  rounded(25, 182, 3, 12, 1, white)
+  c.beginPath()
+  c.moveTo(44, 182)
+  c.lineTo(53, 188)
+  c.lineTo(44, 194)
+  c.fillStyle = white
+  c.fill()
+  line([[54, 183], [54, 193]], white)
+  for (let x = 254; x <= 264; x += 5) circle(x, 188, 1.5, white)
+  line([[286, 183], [280, 183], [280, 188]], white)
+  line([[289, 193], [295, 193], [295, 188]], white)
+  circle(318, 188, 13, 'rgba(126,242,209,' + active * .45 + ')')
+  line([[310, 183], [325, 183]], white)
+  line([[310, 188], [318, 188]], white)
+  line([[310, 193], [325, 193]], white)
+  line([[326, 185], [323, 188], [326, 191]], white)
+}
+function screen(showControls, active = 0, width = 346) {
+  c.save()
+  c.shadowColor = '#10342d40'
+  c.shadowOffsetY = 8
+  c.shadowBlur = 16
+  rounded(0, 0, width, 210, 16, '#104740')
+  c.restore()
+  c.save()
+  c.beginPath()
+  c.roundRect(4, 4, width - 8, 202, 13)
+  c.clip()
+  c.translate((width - 346) / 2, 0)
+  c.fillStyle = '#237478'
+  c.fillRect(0, 0, 346, 210)
+  circle(254, 71, 44, '#f0e2a2')
+  c.fillStyle = '#80bf9a'
+  c.beginPath()
+  c.ellipse(82, 205, 200, 89, 0, 0, tau)
+  c.fill()
+  c.fillStyle = '#286d61'
+  c.beginPath()
+  c.ellipse(315, 220, 166, 105, 0, 0, tau)
+  c.fill()
+  if (showControls) controls(active)
+  c.restore()
+}
+function episodes(open) {
+  if (open <= 0) return
+  c.save()
+  c.translate(353, 105)
+  c.globalAlpha = Math.min(1, open * 3)
+  c.scale(open * Math.cos(Math.PI / 6), 1)
+  // Inner edge stays aligned with the screen. The far edge folds forward.
+  c.beginPath()
+  c.moveTo(0, -89)
+  c.quadraticCurveTo(0, -101, 12, -102)
+  c.lineTo(129, -115)
+  c.quadraticCurveTo(141, -116, 141, -104)
+  c.lineTo(141, 104)
+  c.quadraticCurveTo(141, 116, 129, 115)
+  c.lineTo(12, 102)
+  c.quadraticCurveTo(0, 101, 0, 89)
+  c.closePath()
+  c.shadowColor = '#123c3544'
+  c.shadowBlur = 12
+  c.shadowOffsetY = 6
+  c.fillStyle = '#fcfffd'
+  c.fill()
+  c.shadowColor = 'transparent'
+  c.clip()
+  c.transform(1, -.095, 0, 1, 0, 0)
+  c.fillStyle = '#d7efe5'
+  c.fillRect(0, -110, 142, 41)
+  for (let i = 0; i < 4; i++) {
+    rounded(13 + i % 2 * 7, -91 + Math.floor(i / 2) * 7, 5, 5, 1, '#126957')
+  }
+  rounded(33, -89, 38, 6, 3, '#45776d')
+  line([[119,-90],[127,-82]], '#39635a')
+  line([[127,-90],[119,-82]], '#39635a')
+  rounded(10, -59, 52, 16, 8, '#b9ebd9')
+  rounded(21, -53, 30, 4, 2, '#096653')
+  rounded(80, -53, 29, 4, 2, '#849a94')
+  c.restore()
+  c.save()
+  c.translate(353, 105)
+  c.scale(open * Math.cos(Math.PI / 6), 1)
+  c.globalAlpha = Math.min(1, open * 3)
+  for (let i = 0; i < 5; i++) {
+    const y = -24 + i * 27
+    c.save()
+    c.transform(1, y / 960, 0, 1, 0, y)
+    rounded(10, -10, 121, 21, 6, i === 1 ? '#c1efde' : '#eaf3f0')
+    rounded(16, -6, 23, 13, 3, ['#83bcad','#087865','#7badae','#9dc6b3','#69958b'][i])
+    rounded(46, -4, 55 + i % 3 * 8, 4, 2, '#577971')
+    rounded(46, 3, 36, 3, 1.5, '#a7beb6')
+    if (i === 1) {
+      for (let j = 0; j < 3; j++) rounded(115 + j * 4, -3 - j % 2 * 3, 2, 8 + j % 2 * 3, 1, '#087865')
+    }
+    c.restore()
+  }
+  c.restore()
+}
+function openWindow(t) {
+  c.fillStyle = '#e2f1eb'
+  c.fillRect(0, 0, 640, 480)
+  const overview = ease(t, .35, .57) - ease(t, .87, 1)
+  const open = ease(t, .40, .65) - ease(t, .83, .96)
+  const scale = lerp(3.65, 1.26, overview)
+  const approach = ease(t, .04, .26)
+  const click = ease(t, .26, .33) - ease(t, .34, .43)
+  c.save()
+  c.translate(lerp(418, 21 + 318 * 1.26, overview), lerp(321, 240 + 83 * 1.26, overview))
+  c.scale(scale, scale)
+  c.translate(-318, -188)
+  screen(true, click + open)
+  episodes(open)
+  c.globalAlpha = 1 - ease(t, .37, .5) + ease(t, .95, 1)
+  const x = lerp(237, 318, approach)
+  const y = lerp(139, 188, approach)
+  circle(x, y, 7 - click * 3, '#ffffff')
+  c.lineWidth = 1.6
+  c.strokeStyle = '#056659'
+  c.stroke()
+  const pulse = ease(t, .29, .45)
+  c.globalAlpha = 4 * pulse * (1 - pulse)
+  c.beginPath()
+  c.arc(x, y, 8 + pulse * 12, 0, tau)
+  c.lineWidth = 1.1
+  c.strokeStyle = '#ccfff1'
+  c.stroke()
+  c.restore()
+}
+// 30% margins on all sides. Extend the text layer 20% of the screen width
+// to either side, with a fixed fade mask so each glyph fades at the edges.
+const margin = .15
+const left = canvas.width * margin
+const topEdge = canvas.height * margin
+const width = canvas.width - 2 * left
+const height = canvas.height - 2 * topEdge
+const overflow = width * .2
+const strip = document.createElement('canvas')
+strip.width = Math.round(width + 2 * overflow)
+strip.height = height
+const ink = strip.getContext('2d')
+ink.font = 'bold 19px "Microsoft YaHei", sans-serif'
+ink.textBaseline = 'middle'
+ink.lineJoin = 'round'
+ink.lineWidth = 3
+ink.strokeStyle = '#113933'
+const mask = ink.createLinearGradient(0, 0, strip.width, 0)
+mask.addColorStop(0, 'transparent')
+mask.addColorStop(overflow / strip.width, 'black')
+mask.addColorStop(1 - overflow / strip.width, 'black')
+mask.addColorStop(1, 'transparent')
+const comments = [
+  ['这段好喜欢', .09, 24, '#ffefac'],
+  ['终于等到了', .59, 24, '#ffffff'],
+  ['风景好美啊', .32, 59, '#ffffff'],
+  ['好漂亮的夕阳', .83, 92, '#d4fff0'],
+  ['音乐刚刚好', .48, 127, '#ffe4cf'],
+  ['再看一遍', .18, 163, '#ffffff'],
+  ['太治愈了', .68, 163, '#ffefac'],
+]
+function floatingDanmaku(t) {
+  c.fillStyle = '#e2f1eb'
+  c.fillRect(0, 0, canvas.width, canvas.height)
+  c.save()
+  c.translate(left, topEdge)
+  const scale = height / 210
+  c.scale(scale, scale)
+  screen(false, 0, width / scale)
+  c.restore()
+
+  ink.clearRect(0, 0, strip.width, strip.height)
+  for (const [caption, offset, y, color] of comments) {
+    const progress = (t + offset) % 1
+    const x = strip.width - progress * (strip.width + ink.measureText(caption).width)
+    ink.strokeText(caption, x, y)
+    ink.fillStyle = color
+    ink.fillText(caption, x, y)
+  }
+  ink.save()
+  ink.globalCompositeOperation = 'destination-in'
+  ink.fillStyle = mask
+  ink.fillRect(0, 0, strip.width, strip.height)
+  ink.restore()
+  c.drawImage(strip, (canvas.width - strip.width) / 2, topEdge)
+}
+window.draw = (kind, t) => kind === 0 ? openWindow(t) : floatingDanmaku(t)
+window.lengths = [6.4, 7.2]
+if (location.protocol === 'file:') {
+  function preview(time) {
+    floatingDanmaku((time / 7200) % 1)
+    requestAnimationFrame(preview)
+  }
+  requestAnimationFrame(preview)
+}
+</script>

@@ -17,14 +17,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "10.2.0"
-  ansicolor:
-    dependency: transitive
-    description:
-      name: ansicolor
-      sha256: "50e982d500bc863e1d703448afdbf9e5a72eb48840a4f766fa361ffd6877055f"
-      url: "https://pub.dev"
-    source: hosted
-    version: "2.0.3"
   antlr4:
     dependency: "direct main"
     description:
@@ -66,7 +58,7 @@ packages:
     source: hosted
     version: "1.0.5"
   archive:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: archive
       sha256: a96e8b390886ee8abb49b7bd3ac8df6f451c621619f52a26e815fdcf568959ff
@@ -97,15 +89,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.18.18"
-  audio_service_mpris:
-    dependency: "direct main"
-    description:
-      path: "."
-      ref: "5c8de436994fab2ab4326bc2bbefca7c660b95aa"
-      resolved-ref: "5c8de436994fab2ab4326bc2bbefca7c660b95aa"
-      url: "https://github.com/Predidit/audio-service-mpris.git"
-    source: git
-    version: "1.0.0-beta.3"
   audio_service_platform_interface:
     dependency: transitive
     description:
@@ -122,15 +105,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.1.4"
-  audio_service_win:
-    dependency: "direct main"
-    description:
-      path: "."
-      ref: "8ad650c6eb487208b9861d44755c8e58db061c88"
-      resolved-ref: "8ad650c6eb487208b9861d44755c8e58db061c88"
-      url: "https://github.com/Predidit/audio_service_win.git"
-    source: git
-    version: "0.0.3"
   audio_session:
     dependency: "direct main"
     description:
@@ -299,14 +273,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.1.0"
-  console:
-    dependency: transitive
-    description:
-      name: console
-      sha256: e04e7824384c5b39389acdd6dc7d33f3efe6b232f6f16d7626f194f6a01ad69a
-      url: "https://pub.dev"
-    source: hosted
-    version: "4.1.0"
   convert:
     dependency: transitive
     description:
@@ -347,14 +313,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.0.2"
-  cupertino_icons:
-    dependency: "direct main"
-    description:
-      name: cupertino_icons
-      sha256: "41e005c33bd814be4d3096aff55b1908d419fde52ca656c8c47719ec745873cd"
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.0.9"
   dart_style:
     dependency: transitive
     description:
@@ -436,7 +394,7 @@ packages:
     source: hosted
     version: "1.3.3"
   ffi:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: ffi
       sha256: "6d7fd89431262d8f3125e81b50d3847a091d846eafcd4fdb88dd06f36d705a45"
@@ -552,22 +510,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.3.0"
-  flutter_inappwebview_ios:
-    dependency: "direct main"
-    description:
-      name: flutter_inappwebview_ios
-      sha256: "5818cf9b26cf0cbb0f62ff50772217d41ea8d3d9cc00279c45f8aabaa1b4025d"
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.1.2"
-  flutter_inappwebview_macos:
-    dependency: "direct main"
-    description:
-      name: flutter_inappwebview_macos
-      sha256: c1fbb86af1a3738e3541364d7d1866315ffb0468a1a77e34198c9be571287da1
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.1.2"
   flutter_inappwebview_platform_interface:
     dependency: "direct main"
     description:
@@ -613,14 +555,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "7.1.0"
-  flutter_native_splash:
-    dependency: "direct dev"
-    description:
-      name: flutter_native_splash
-      sha256: "4fb9f4113350d3a80841ce05ebf1976a36de622af7d19aca0ca9a9911c7ff002"
-      url: "https://pub.dev"
-    source: hosted
-    version: "2.4.7"
   flutter_plugin_android_lifecycle:
     dependency: transitive
     description:
@@ -663,14 +597,6 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
-  get_it:
-    dependency: transitive
-    description:
-      name: get_it
-      sha256: "568d62f0e68666fb5d95519743b3c24a34c7f19d834b0658c46e26d778461f66"
-      url: "https://pub.dev"
-    source: hosted
-    version: "9.2.1"
   glob:
     dependency: transitive
     description:
@@ -951,22 +877,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.3.0"
-  logging_appenders:
-    dependency: transitive
-    description:
-      name: logging_appenders
-      sha256: "7fefa09636824f312432721c0bf77967ab19003116650729bd202bdf98142d70"
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.4.0+1"
-  macos_secure_bookmarks:
-    dependency: "direct main"
-    description:
-      name: macos_secure_bookmarks
-      sha256: c3163875f8fd530a1654a7cf8aa426e6e208d28bf05724a1d4960e4b7d2ca1c6
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.2.1"
   matcher:
     dependency: transitive
     description:
@@ -1017,14 +927,6 @@ packages:
       url: "https://github.com/Predidit/media-kit.git"
     source: git
     version: "1.2.5"
-  menu_base:
-    dependency: transitive
-    description:
-      name: menu_base
-      sha256: "820368014a171bd1241030278e6c2617354f492f5c703d7b7d4570a6b8b84405"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.1.1"
   meta:
     dependency: transitive
     description:
@@ -1057,14 +959,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.7.7"
-  msix:
-    dependency: "direct dev"
-    description:
-      name: msix
-      sha256: b6b08e7a7b5d1845f2b1d31216d5b1fb558e98251efefe54eb79ed00d27bc2ac
-      url: "https://pub.dev"
-    source: hosted
-    version: "3.16.13"
   native_toolchain_c:
     dependency: transitive
     description:
@@ -1105,22 +999,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.1.0"
-  open_filex:
-    dependency: "direct main"
-    description:
-      name: open_filex
-      sha256: "9976da61b6a72302cf3b1efbce259200cd40232643a467aac7370addf94d6900"
-      url: "https://pub.dev"
-    source: hosted
-    version: "4.7.0"
-  os_detect:
-    dependency: transitive
-    description:
-      name: os_detect
-      sha256: "7d87c0dd98c6faf110d5aa498e9a6df02ffce4bb78cc9cfc8ad02929be9bb71f"
-      url: "https://pub.dev"
-    source: hosted
-    version: "2.0.3"
   package_config:
     dependency: transitive
     description:
@@ -1194,7 +1072,7 @@ packages:
     source: hosted
     version: "2.2.1"
   path_provider_platform_interface:
-    dependency: "direct main"
+    dependency: "direct dev"
     description:
       name: path_provider_platform_interface
       sha256: "88f5779f72ba699763fa3a3b06aa4bf6de76c8e5de842cf6f29e2e06476c2334"
@@ -1202,7 +1080,7 @@ packages:
     source: hosted
     version: "2.1.2"
   path_provider_windows:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: path_provider_windows
       sha256: bd6f00dbd873bfb70d0761682da2b3a2c2fccc2b9e84c495821639601d81afe7
@@ -1345,22 +1223,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.1.4"
-  screen_brightness_ios:
-    dependency: "direct main"
-    description:
-      name: screen_brightness_ios
-      sha256: "0792d8f98852558f831b4b75241c46047b884598b3f4d982b37dc2dd43e2b2e1"
-      url: "https://pub.dev"
-    source: hosted
-    version: "2.1.3"
-  screen_brightness_ohos:
-    dependency: "direct main"
-    description:
-      name: screen_brightness_ohos
-      sha256: "33f495741d5aa53104d3f5875dcb4b6a119f29ef595be17129ee03a5b78e76a9"
-      url: "https://pub.dev"
-    source: hosted
-    version: "2.1.3"
   screen_brightness_platform_interface:
     dependency: "direct main"
     description:
@@ -1369,46 +1231,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.1.1"
-  screen_retriever:
-    dependency: transitive
-    description:
-      name: screen_retriever
-      sha256: "570dbc8e4f70bac451e0efc9c9bb19fa2d6799a11e6ef04f946d7886d2e23d0c"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.2.0"
-  screen_retriever_linux:
-    dependency: transitive
-    description:
-      name: screen_retriever_linux
-      sha256: f7f8120c92ef0784e58491ab664d01efda79a922b025ff286e29aa123ea3dd18
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.2.0"
-  screen_retriever_macos:
-    dependency: transitive
-    description:
-      name: screen_retriever_macos
-      sha256: "71f956e65c97315dd661d71f828708bd97b6d358e776f1a30d5aa7d22d78a149"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.2.0"
-  screen_retriever_platform_interface:
-    dependency: transitive
-    description:
-      name: screen_retriever_platform_interface
-      sha256: ee197f4581ff0d5608587819af40490748e1e39e648d7680ecf95c05197240c0
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.2.0"
-  screen_retriever_windows:
-    dependency: transitive
-    description:
-      name: screen_retriever_windows
-      sha256: "449ee257f03ca98a57288ee526a301a430a344a161f9202b4fcc38576716fe13"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.2.0"
   scrollview_observer:
     dependency: "direct main"
     description:
@@ -1489,14 +1311,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.0.0"
-  shortid:
-    dependency: transitive
-    description:
-      name: shortid
-      sha256: d0b40e3dbb50497dad107e19c54ca7de0d1a274eb9b4404991e443dadb9ebedb
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.1.2"
   skeletonizer:
     dependency: "direct main"
     description:
@@ -1630,14 +1444,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.7.14"
-  tray_manager:
-    dependency: "direct main"
-    description:
-      name: tray_manager
-      sha256: c5fd83b0ae4d80be6eaedfad87aaefab8787b333b8ebd064b0e442a81006035b
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.5.2"
   typed_data:
     dependency: transitive
     description:
@@ -1662,14 +1468,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.1.0"
-  upgrader:
-    dependency: "direct main"
-    description:
-      name: upgrader
-      sha256: "3fae4eb861c7e8567f91412d9ca4a287e024e58d6f79f98da79e3f6d78da74ba"
-      url: "https://pub.dev"
-    source: hosted
-    version: "12.5.0"
   uri_parser:
     dependency: transitive
     description:
@@ -1782,14 +1580,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.4.4"
-  version:
-    dependency: transitive
-    description:
-      name: version
-      sha256: "3d4140128e6ea10d83da32fef2fa4003fccbf6852217bb854845802f04191f94"
-      url: "https://pub.dev"
-    source: hosted
-    version: "3.0.2"
   vm_service:
     dependency: transitive
     description:
@@ -1862,39 +1652,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.2.2"
-  webkit_webview:
-    dependency: "direct main"
-    description:
-      name: webkit_webview
-      sha256: b7308a640eaf6f761189bf689eb857b7e01fc8735704ff58b8ec7ef02559e71d
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.1.0"
-  webview_windows:
-    dependency: "direct main"
-    description:
-      path: "."
-      ref: "742668be8b0ff3c6990431d5cd89c4fd521b598c"
-      resolved-ref: "742668be8b0ff3c6990431d5cd89c4fd521b598c"
-      url: "https://github.com/Predidit/flutter-webview-windows.git"
-    source: git
-    version: "0.4.0"
   win32:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: win32
       sha256: d7cb55e04cd34096cd3a79b3330245f54cb96a370a1c27adb3c84b917de8b08e
       url: "https://pub.dev"
     source: hosted
     version: "5.15.0"
-  window_manager:
-    dependency: "direct main"
-    description:
-      name: window_manager
-      sha256: "7eb6d6c4164ec08e1bf978d6e733f3cebe792e2a23fb07cbca25c2872bfdbdcd"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.5.1"
   xdg_directories:
     dependency: transitive
     description:

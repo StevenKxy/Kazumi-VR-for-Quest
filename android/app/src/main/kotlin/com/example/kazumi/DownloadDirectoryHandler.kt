@@ -1,16 +1,13 @@
 package com.example.kazumi
 
-import android.Manifest
 import android.app.Activity
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import android.provider.Settings
-import androidx.core.content.ContextCompat
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -32,6 +29,8 @@ class DownloadDirectoryHandler(private val activity: Activity) : MethodChannel.M
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
+            "sharedRoot" -> result.success(Environment.getExternalStorageDirectory().absolutePath)
+            "hasStorageAccess" -> result.success(hasStorageAccess())
             "requestStorageAccess" -> requestStorageAccess(result)
             "pickDirectory" -> pickDirectory(call.argument<String>("initialDirectory"), result)
             else -> result.notImplemented()
@@ -44,16 +43,8 @@ class DownloadDirectoryHandler(private val activity: Activity) : MethodChannel.M
         return true
     }
 
-    private fun hasStorageAccess(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Environment.isExternalStorageManager()
-        } else {
-            ContextCompat.checkSelfPermission(activity, Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
-                PackageManager.PERMISSION_GRANTED
-        }
-    }
+    private fun hasStorageAccess(): Boolean = Environment.isExternalStorageManager()
 
-    @Suppress("DEPRECATION")
     private fun requestStorageAccess(result: MethodChannel.Result) {
         if (isBusy(result)) return
         if (hasStorageAccess()) {
@@ -62,22 +53,15 @@ class DownloadDirectoryHandler(private val activity: Activity) : MethodChannel.M
         }
         accessResult = result
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val appSettings = Intent(
-                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                    Uri.parse("package:${activity.packageName}")
-                )
-                try {
-                    activity.startActivityForResult(appSettings, ACCESS_REQUEST)
-                } catch (_: android.content.ActivityNotFoundException) {
-                    activity.startActivityForResult(
-                        Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION), ACCESS_REQUEST
-                    )
-                }
-            } else {
-                activity.requestPermissions(
-                    arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE),
-                    ACCESS_REQUEST
+            val appSettings = Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:${activity.packageName}")
+            )
+            try {
+                activity.startActivityForResult(appSettings, ACCESS_REQUEST)
+            } catch (_: android.content.ActivityNotFoundException) {
+                activity.startActivityForResult(
+                    Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION), ACCESS_REQUEST
                 )
             }
         } catch (e: Exception) {
@@ -137,10 +121,6 @@ class DownloadDirectoryHandler(private val activity: Activity) : MethodChannel.M
                 }
             }
         }
-    }
-
-    fun onRequestPermissionsResult(requestCode: Int) {
-        if (requestCode == ACCESS_REQUEST) finishAccessRequest()
     }
 
     private fun finishAccessRequest() {

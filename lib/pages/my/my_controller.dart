@@ -7,8 +7,6 @@ import 'package:kazumi/repositories/danmaku_shield_repository.dart';
 import 'package:kazumi/repositories/download_repository.dart';
 import 'package:kazumi/repositories/history_repository.dart';
 import 'package:kazumi/services/logging/logger.dart';
-import 'package:kazumi/services/platform/quest_theater.dart';
-import 'package:kazumi/services/update/auto_updater.dart';
 import 'package:mobx/mobx.dart';
 
 part 'my_controller.g.dart';
@@ -90,8 +88,9 @@ abstract class _MyController with Store {
         try {
           if (RegExp(pattern).hasMatch(danmaku)) return true;
         } catch (_) {
-          KazumiLogger()
-              .e('Danmaku: invalid danmaku shield regex pattern: $pattern');
+          KazumiLogger().e(
+            'Danmaku: invalid danmaku shield regex pattern: $pattern',
+          );
           continue;
         }
       } else {
@@ -103,14 +102,17 @@ abstract class _MyController with Store {
 
   Future<void> loadShieldList() async {
     // Keep this subscription alive during playback.
-    _shieldSubscription ??=
-        _shieldRepository.changes.listen((_) => _refreshShieldList());
+    _shieldSubscription ??= _shieldRepository.changes.listen(
+      (_) => _refreshShieldList(),
+    );
     _refreshShieldList();
     try {
       await _shieldRepository.initialize();
     } catch (e) {
-      KazumiLogger()
-          .e('Danmaku: failed to initialize shield sync state', error: e);
+      KazumiLogger().e(
+        'Danmaku: failed to initialize shield sync state',
+        error: e,
+      );
     }
   }
 
@@ -126,10 +128,11 @@ abstract class _MyController with Store {
     final error = DanmakuShieldRule.validate(item);
     if (error != null) {
       KazumiDialog.showToast(
-          message: switch (error) {
-        DanmakuShieldRuleError.empty => '请输入关键词',
-        DanmakuShieldRuleError.tooLong => '关键词过长',
-      });
+        message: switch (error) {
+          DanmakuShieldRuleError.empty => '请输入关键词',
+          DanmakuShieldRuleError.tooLong => '关键词过长',
+        },
+      );
       return false;
     }
     return _saveShieldRule(item, deleted: false);
@@ -149,27 +152,6 @@ abstract class _MyController with Store {
     } catch (e) {
       KazumiLogger().e('Danmaku: failed to save shield rule', error: e);
       KazumiDialog.showToast(message: '屏蔽规则保存失败，请重试');
-      return false;
-    }
-  }
-
-  Future<bool> checkUpdate({String type = 'manual'}) async {
-    if (QuestTheater.enabled) return false;
-    try {
-      final autoUpdater = AutoUpdater();
-
-      if (type == 'manual') {
-        await autoUpdater.manualCheckForUpdates();
-      } else {
-        await autoUpdater.autoCheckForUpdates();
-      }
-
-      return true;
-    } catch (err) {
-      KazumiLogger().e('Update: check update failed', error: err);
-      if (type == 'manual') {
-        KazumiDialog.showToast(message: '检查更新失败，请稍后重试');
-      }
       return false;
     }
   }

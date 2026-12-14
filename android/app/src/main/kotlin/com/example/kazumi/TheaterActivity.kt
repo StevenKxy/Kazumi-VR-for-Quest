@@ -60,22 +60,28 @@ class TheaterActivity : AppSystemActivity() {
     private var fittedPlayback = false
     private var playbackPage = 0
     private var resize: ValueAnimator? = null
-    private val sideWidth = .735f
-    private val sideHeight = .98f
+    private val sideShapeWidth = .735f
+    private val sideShapeHeight = .98f
+    private val sideWidthRatio = sideShapeWidth / 1.8f
+    private val sideHeightRatio = sideShapeHeight / 1.0125f
     private lateinit var guidePanel: Entity
     private var guideView: WindowGuide? = null
     private var guideFrame: ScreenFrame? = null
-    private var danmakuDepth = .04f
+    private var danmakuDepth = .096f
     var scrollBlocked = false
         private set
     var inputBlocked = false
         private set
     private var sky: Entity? = null
-    private var panoramaVersion = 0
+    @Volatile private var panoramaVersion = 0
+    private val panoramaLoader = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var skyTexture: SceneTexture? = null
     private var skyMaterial: SceneMaterial? = null
 
     fun frameOf(panel: Entity) = sides[panel]?.frame ?: frame
+
+    private fun sideScale(screen: ScreenFrame) =
+        Vector3(screen.width / sideShapeWidth, screen.height / sideShapeHeight, 1f)
 
     fun updateFrame(panel: Entity, next: ScreenFrame) {
         val side = sides[panel]
@@ -83,7 +89,7 @@ class TheaterActivity : AppSystemActivity() {
         val previous = frameOf(panel)
         val scale = if (side != null) {
             side.frame = next
-            Vector3(next.width / sideWidth, next.height / sideHeight, 1f)
+            sideScale(next)
         } else {
             frame = next
             if (ratio > 0) placeOverlay()
@@ -176,7 +182,7 @@ class TheaterActivity : AppSystemActivity() {
                 }
                 view
             },
-            settingsCreator = { ui(sideWidth, sideHeight, 540, 720) },
+            settingsCreator = { ui(sideShapeWidth, sideShapeHeight, 720, 960) },
         ),
     )
 
@@ -188,7 +194,7 @@ class TheaterActivity : AppSystemActivity() {
         systemManager.findSystem<InputSystem>().apply {
             touchButtons = panelButtons
             selectButtons = panelButtons
-            maxPointerDistance = 12f
+            maxPointerDistance = PANEL_RAY_LIMIT
         }
         scene.setReferenceSpace(ReferenceSpace.LOCAL)
         scene.enablePassthrough(true)
@@ -209,6 +215,12 @@ class TheaterActivity : AppSystemActivity() {
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         readAxes(event)
         return super.dispatchGenericMotionEvent(event)
+    }
+
+    fun requestRecenter() {
+        runOnUiThread {
+            if (current === this) channel?.invokeMethod("recenter", null)
+        }
     }
 
     private fun center() {
@@ -280,6 +292,8 @@ class TheaterActivity : AppSystemActivity() {
     // The 30 degree inward fold gives a 150 degree interior angle.
     private fun sideFrame(slot: Int): ScreenFrame {
         val gap = .08f
+        val sideWidth = frame.width * sideWidthRatio
+        val sideHeight = frame.height * sideHeightRatio
         val direction = if (slot % 2 == 0) 1f else -1f
         val horizontal = slot < 2
         val x = if (horizontal) direction else 0f
@@ -292,11 +306,14 @@ class TheaterActivity : AppSystemActivity() {
 
     private fun placeOverlay() {
         overlay?.screenAspect = frame.aspect
-        // Scale the overlay with its distance to preserve the apparent text size.
+        // Keep the selected offset in centimetres across different screen depths.
         val viewer = scene.getViewerPose().t
         val towardViewer = viewer - frame.pose.t
-        val offset = towardViewer * danmakuDepth
-        val scale = 1f - danmakuDepth
+        val screenDistance = towardViewer.length()
+        val distance = minOf(danmakuDepth, (screenDistance - .05f).coerceAtLeast(0f))
+        val fraction = if (screenDistance > 0f) distance / screenDistance else 0f
+        val offset = towardViewer * fraction
+        val scale = 1f - fraction
         overlayPanel.setComponents(listOf(
             Transform(Pose(frame.pose.t + offset, frame.pose.q)),
             Scale(Vector3(frame.width * 1.25f * scale, frame.height * scale, 1f)),
@@ -335,7 +352,13 @@ class TheaterActivity : AppSystemActivity() {
         val entity = Entity.create()
         sides[entity] = SideWindow(id, slot, frame)
         sideEntities[id] = entity
-        entity.setComponents(Panel(R.id.side_panel), Transform(frame.pose), Scale(), Visible(false))
+        entity.setComponents(
+            Panel(R.id.side_panel),
+            Transform(frame.pose),
+            Scale(sideScale(frame)),
+            Visible(false),
+        )
+        sendLayout(entity)
         Log.d("KazumiVR", "Side opened: id=$id slot=$slot count=${sides.size}")
     }
 
@@ -390,6 +413,7 @@ class TheaterActivity : AppSystemActivity() {
                 panoramaVersion++
                 sky?.setComponent(Visible(false))
                 scene.enablePassthrough(key == "pass")
+                channel?.invokeMethod("environment", key)
             }
         }
     }
@@ -423,7 +447,8 @@ class TheaterActivity : AppSystemActivity() {
                 return result.success(true)
             }
             "state" -> {
-                val depth = (call.argument<Int>("depthPercent") ?: 4).coerceIn(0, 40) / 100f
+                val depth = (call.argument<Int>("depthPercent") ?: 24)
+                    .coerceIn(0, 100) / 100f * .4f
                 if (danmakuDepth != depth) {
                     danmakuDepth = depth
                     if (ratio > 0) placeOverlay()
@@ -441,14 +466,21 @@ class TheaterActivity : AppSystemActivity() {
             }
             "clear" -> overlay?.clear()
             "panorama" -> loadPanorama(call.arguments as String)
+            "builtinPanorama" -> loadPanorama(call.arguments as String, bundled = true)
             else -> return result.notImplemented()
         }
         result.success(null)
     }
 
-    private fun loadPanorama(path: String) {
+    private fun loadPanorama(path: String, bundled: Boolean = false) {
         val version = ++panoramaVersion
-        CompletableFuture.supplyAsync {
+        CompletableFuture.supplyAsync({
+            if (version != panoramaVersion) return@supplyAsync null
+            if (bundled) {
+                return@supplyAsync assets.open("flutter_assets/assets/quest_panorama/$path.jpg").use {
+                    BitmapFactory.decodeStream(it)
+                }
+            }
             val options = BitmapFactory.Options().apply {
                 inJustDecodeBounds = true
                 inSampleSize = 1
@@ -458,33 +490,61 @@ class TheaterActivity : AppSystemActivity() {
                 options.outHeight / options.inSampleSize > 2048) options.inSampleSize *= 2
             options.inJustDecodeBounds = false
             BitmapFactory.decodeFile(path, options)
-        }.whenComplete { bitmap, _ ->
+        }, panoramaLoader).whenComplete { bitmap, error ->
             runOnUiThread {
-                if (version != panoramaVersion || current !== this) return@runOnUiThread
+                if (version != panoramaVersion || current !== this) {
+                    bitmap?.recycle()
+                    return@runOnUiThread
+                }
                 if (bitmap == null) {
+                    Log.w("KazumiVR", "Panorama decoding failed", error)
                     Toast.makeText(this, "全景图读取失败", Toast.LENGTH_SHORT).show()
                     return@runOnUiThread
                 }
-                val texture = SceneTexture(bitmap)
-                val material = skyMaterial
-                if (material == null) {
-                    val entity = Entity.create(Transform())
-                    val unlit = SceneMaterial(texture).apply { setUnlit(true) }
+                try {
+                    applyPanorama(SceneTexture(bitmap))
+                    scene.enablePassthrough(false)
+                    sky?.setComponent(Visible(true))
+                    channel?.invokeMethod("environment", if (bundled) path else "custom")
+                } catch (e: Exception) {
+                    Log.e("KazumiVR", "Panorama update failed", e)
+                    Toast.makeText(this, "全景图切换失败", Toast.LENGTH_SHORT).show()
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+        }
+    }
+
+    private fun applyPanorama(texture: SceneTexture) {
+        val previous = skyTexture
+        try {
+            val material = skyMaterial
+            if (material == null) {
+                val unlit = SceneMaterial(texture).apply { setUnlit(true) }
+                val entity = Entity.create(Transform())
+                try {
                     val obj = SceneObject(scene, SceneMesh.skybox(80f, unlit), "Panorama", entity)
                     systemManager.findSystem<SceneObjectSystem>().addSceneObject(
                         entity, CompletableFuture.completedFuture(obj)
                     )
-                    sky = entity
-                    skyMaterial = unlit
-                } else {
-                    material.setTexture("albedoSampler", texture)
-                    skyTexture?.destroy()
+                } catch (e: Exception) {
+                    entity.destroy()
+                    unlit.destroy()
+                    throw e
                 }
-                skyTexture = texture
-                scene.enablePassthrough(false)
-                sky?.setComponent(Visible(true))
+                sky = entity
+                skyMaterial = unlit
+            } else {
+                // The SDK's built-in material has no custom "albedoSampler" binding.
+                material.setAlbedoTexture(texture)
             }
+        } catch (e: Exception) {
+            texture.destroy()
+            throw e
         }
+        skyTexture = texture
+        previous?.destroy()
     }
 
     override fun onSessionStateChanged(state: SessionState) {
@@ -500,6 +560,7 @@ class TheaterActivity : AppSystemActivity() {
             channel?.invokeMethod("pause", null)
         }
         panoramaVersion++
+        panoramaLoader.shutdownNow()
         sides.clear()
         sideEntities.clear()
         skyMaterial?.destroy()

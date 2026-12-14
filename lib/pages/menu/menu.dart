@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:flutter/services.dart';
 import 'package:kazumi/bean/dialog/dialog_helper.dart';
-import 'package:kazumi/bean/widget/embedded_native_control_area.dart';
 import 'package:kazumi/navigation.dart';
 import 'package:kazumi/pages/menu/route_visibility.dart';
 import 'package:kazumi/pages/router.dart';
@@ -180,42 +179,40 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
       backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
       body: Row(
         children: [
-          EmbeddedNativeControlArea(
-            child: NavigationRail(
-              backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
-              groupAlignment: 1,
-              leading: FloatingActionButton(
-                elevation: 0,
-                heroTag: null,
-                onPressed: () => context.pushNamed('/search/'),
-                child: const Icon(Icons.search),
-              ),
-              labelType: NavigationRailLabelType.selected,
-              destinations: const <NavigationRailDestination>[
-                NavigationRailDestination(
-                  selectedIcon: Icon(Icons.home),
-                  icon: Icon(Icons.home_outlined),
-                  label: Text('推荐'),
-                ),
-                NavigationRailDestination(
-                  selectedIcon: Icon(Icons.timeline),
-                  icon: Icon(Icons.timeline_outlined),
-                  label: Text('时间表'),
-                ),
-                NavigationRailDestination(
-                  selectedIcon: Icon(Icons.favorite),
-                  icon: Icon(Icons.favorite_border),
-                  label: Text('追番'),
-                ),
-                NavigationRailDestination(
-                  selectedIcon: Icon(Icons.settings),
-                  icon: Icon(Icons.settings_outlined),
-                  label: Text('我的'),
-                ),
-              ],
-              selectedIndex: selectedIndex,
-              onDestinationSelected: _selectDestination,
+          NavigationRail(
+            backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
+            groupAlignment: 1,
+            leading: FloatingActionButton(
+              elevation: 0,
+              heroTag: null,
+              onPressed: () => context.pushNamed('/search/'),
+              child: const Icon(Icons.search),
             ),
+            labelType: NavigationRailLabelType.selected,
+            destinations: const <NavigationRailDestination>[
+              NavigationRailDestination(
+                selectedIcon: Icon(Icons.home),
+                icon: Icon(Icons.home_outlined),
+                label: Text('推荐'),
+              ),
+              NavigationRailDestination(
+                selectedIcon: Icon(Icons.timeline),
+                icon: Icon(Icons.timeline_outlined),
+                label: Text('时间表'),
+              ),
+              NavigationRailDestination(
+                selectedIcon: Icon(Icons.favorite),
+                icon: Icon(Icons.favorite_border),
+                label: Text('追番'),
+              ),
+              NavigationRailDestination(
+                selectedIcon: Icon(Icons.settings),
+                icon: Icon(Icons.settings_outlined),
+                label: Text('我的'),
+              ),
+            ],
+            selectedIndex: selectedIndex,
+            onDestinationSelected: _selectDestination,
           ),
           Expanded(child: _outlet(context, borderRadius: borderRadius)),
         ],

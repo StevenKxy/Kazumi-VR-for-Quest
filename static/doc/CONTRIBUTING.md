@@ -8,17 +8,17 @@
 
 ### 前置需求
 
-- [Flutter SDK](https://flutter.dev/) - 本项目的开发框架。
+- [Flutter SDK](https://flutter.dev/) 和 [Android Studio](https://developer.android.com/studio)。
+- Android SDK API 34、NDK `28.2.13676358` 和 ADB。运行应用需要 Quest 3 或 Quest 3S，并开启开发者模式与 USB 调试。
 - 良好的网络环境
     - 建议至少保证 Google, Github, SourceForge, MavenCentral, pub.dev 的可访问性。
     - 某些资源访问质量不佳时, 可能需要通过设置镜像地址或其他方式解决。
-- 开发侧所需的 SDK, 如 [Android SDK](https://developer.android.com/) 等。在配置 Flutter 时, 也会要求下载安装开发侧 SDK.
 
 ### 基本配置
 
 ```bash
 # 克隆仓库
-git clone https://github.com/Predidit/Kazumi.git
+git clone --branch codex/quest-vr https://github.com/StevenKxy/Kazumi.git
 cd Kazumi
 
 # 检查 Flutter SDK 状态并下载相关包
@@ -29,16 +29,13 @@ flutter pub get
 flutter test
 flutter analyze --no-fatal-infos --fatal-warnings
 
-# 进行调试
-flutter run
-# flutter run --profile
-# flutter run --release
+# 连接 Quest 后检查设备并进行调试
+adb devices
+# 将设备 ID 替换为 adb devices 显示的 Quest ID
+flutter run --device-id <quest-device-id>
 
-# 为生产环境编译
-flutter build apk --release
-# flutter build windows --release
-# flutter build macos --release
-# ...
+# 为 Quest 构建 ARM64 APK
+flutter build apk --release --target-platform android-arm64
 ```
 
 ## 代码质量
@@ -49,6 +46,8 @@ flutter build apk --release
 flutter test
 flutter analyze --no-fatal-infos --fatal-warnings
 ```
+
+README 手柄动图源码位于 `tools/readme_animation/`。修改后可用 Node.js、Microsoft Edge 和该目录的依赖运行 `npm install` 与 `npm run gifs`，重新导出 README 使用的 GIF。
 
 ## 编写规范
 

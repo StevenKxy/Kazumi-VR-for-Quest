@@ -3,8 +3,31 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:kazumi/bean/dialog/dialog_helper.dart';
 import 'package:media_kit/media_kit.dart';
+
+enum QuestEnvironment {
+  passthrough('pass', '彩色透视'),
+  dark('dark', '暗场'),
+  lakeside('lakeside_night', '湖畔星夜'),
+  dusk('qwantani_dusk_1', '山湖暮色'),
+  forest('monks_forest', '林间小径'),
+  custom('custom', '选择 360° 全景图');
+
+  const QuestEnvironment(this.id, this.label);
+  final String id;
+  final String label;
+
+  static const modes = [passthrough, dark];
+  static const panoramas = [lakeside, dusk, forest];
+
+  Future<void> activate() {
+    if (this == custom) return QuestTheater.pickPanorama();
+    if (modes.contains(this)) return QuestTheater.panel(id);
+    return QuestTheater.channel.invokeMethod<void>('builtinPanorama', id);
+  }
+}
 
 /// The video stays in the Flutter texture. The native window owns its physical size.
 class QuestTheater {
@@ -12,6 +35,7 @@ class QuestTheater {
   static bool enabled = false;
   static Future<void> Function()? onPause;
   static final layout = ValueNotifier<double>(16 / 9);
+  static final environment = ValueNotifier(QuestEnvironment.passthrough);
 
   static Future<void> initialize() async {
     if (!Platform.isAndroid) return;
@@ -20,11 +44,32 @@ class QuestTheater {
       if (enabled) {
         channel.setMethodCallHandler((call) async {
           if (call.method == 'layout') layout.value = call.arguments as double;
+          if (call.method == 'environment') {
+            environment.value = QuestEnvironment.values.firstWhere(
+              (scene) => scene.id == call.arguments,
+            );
+          }
           if (call.method == 'pause') await onPause?.call();
+          if (call.method == 'recenter') unawaited(recenter());
         });
       }
     } on MissingPluginException {
       enabled = false;
+    }
+  }
+
+  static bool _centering = false;
+
+  static Future<void> recenter() async {
+    if (_centering) return;
+    _centering = true;
+    try {
+      final confirmed = await KazumiDialog.show<bool>(
+        builder: (_) => const QuestRecenterDialog(),
+      );
+      if (confirmed == true) await panel('center');
+    } finally {
+      _centering = false;
     }
   }
 
@@ -88,4 +133,48 @@ class QuestTheater {
     _session = null;
     if (session != null) await channel.invokeMethod<void>('release', session);
   }
+}
+
+class QuestRecenterDialog extends StatefulWidget {
+  const QuestRecenterDialog({super.key});
+
+  @override
+  State<QuestRecenterDialog> createState() => _QuestRecenterDialogState();
+}
+
+class _QuestRecenterDialogState extends State<QuestRecenterDialog> {
+  int _remaining = 2;
+  late final Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (timer.tick >= 2) {
+        timer.cancel();
+        final current = ModalRoute.isCurrentOf(context) == true;
+        KazumiDialog.dismiss(context: context, popWith: current);
+      } else {
+        setState(() => _remaining = 1);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('视线回正'),
+    content: Text('请看向正前方，$_remaining 秒后将屏幕移至视线前方 2.4 米。'),
+    actions: [
+      TextButton(
+        onPressed: () => KazumiDialog.dismiss(context: context),
+        child: const Text('取消'),
+      ),
+    ],
+  );
 }

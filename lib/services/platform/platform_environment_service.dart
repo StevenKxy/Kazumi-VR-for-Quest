@@ -8,18 +8,6 @@ class PlatformEnvironmentService {
 
   static const _intentChannel = MethodChannel('com.predidit.kazumi/intent');
 
-  static Future<bool> isRunningOnX11() async {
-    if (!Platform.isLinux) {
-      return false;
-    }
-    try {
-      return await _intentChannel.invokeMethod('isRunningOnX11');
-    } on PlatformException catch (e) {
-      KazumiLogger().e("Failed to check X11 environment: '${e.message}'.");
-      return false;
-    }
-  }
-
   static Future<int> getAndroidSdkVersion() async {
     if (!Platform.isAndroid) {
       return 0;

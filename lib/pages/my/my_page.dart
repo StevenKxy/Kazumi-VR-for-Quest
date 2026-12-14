@@ -70,12 +70,10 @@ class _MyPageState extends State<MyPage> {
         toolbarHeight: 72,
         title: Text(
           '我的',
-          style: Theme.of(context)
-              .textTheme
-              .headlineSmall
-              ?.copyWith(fontWeight: FontWeight.w700),
+          style: Theme.of(
+            context,
+          ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
         ),
-        needTopOffset: false,
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 8),
@@ -89,10 +87,8 @@ class _MyPageState extends State<MyPage> {
         top: false,
         bottom: false,
         child: Observer(
-          builder: (context) => MySpaceView(
-            stats: widget.controller.watchStats,
-            onOpen: _open,
-          ),
+          builder: (context) =>
+              MySpaceView(stats: widget.controller.watchStats, onOpen: _open),
         ),
       ),
     );

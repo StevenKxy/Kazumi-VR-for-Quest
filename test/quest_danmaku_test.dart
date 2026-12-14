@@ -1,10 +1,13 @@
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:kazumi/modules/danmaku/danmaku_module.dart';
 import 'package:kazumi/pages/download/download_controller.dart';
 import 'package:kazumi/pages/player/controller/player_danmaku_controller.dart';
+import 'package:kazumi/pages/settings/danmaku/quest_danmaku_tile.dart';
 import 'package:kazumi/services/platform/quest_theater.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -45,10 +48,15 @@ void main() {
     });
     PathProviderPlatform.instance = _Paths(directory.path);
     Hive.init(directory.path);
-    final settings = await Hive.openBox<dynamic>('setting');
+    // Widget tests run on a fake clock. Keep gesture writes off the disk queue.
+    final settings = await Hive.openBox<dynamic>(
+      'setting',
+      bytes: Uint8List(0),
+    );
     await settings.put('questDanmakuDistance', 24);
+    await settings.put('questDanmakuDepthPercent', 24);
     await GStorage.init();
-    expect(GStorage.getSetting(SettingsKeys.questDanmakuDepthPercent), 10);
+    expect(GStorage.getSetting(SettingsKeys.questDanmakuDepthPercent), 60);
     expect(settings.containsKey('questDanmakuDistance'), isFalse);
   });
 
@@ -56,6 +64,34 @@ void main() {
     QuestTheater.enabled = false;
     await GStorage.putSetting(SettingsKeys.danmakuTimeOffset, 0.0);
   });
+
+  testWidgets(
+    'floating danmaku distance updates while dragging and saves on release',
+    (tester) async {
+      QuestTheater.enabled = true;
+      await tester.pumpWidget(
+        MaterialApp(home: const Scaffold(body: QuestDanmakuTile())),
+      );
+      const depth = SettingsKeys.questDanmakuDepthPercent;
+      final slider = find.byType(Slider);
+      final bounds = tester.getRect(slider);
+      final drag = await tester.startGesture(bounds.center);
+      await drag.moveTo(bounds.centerRight);
+      await tester.pump();
+      expect(tester.widget<Slider>(slider).value, 100);
+      expect(GStorage.getSetting(depth), 60);
+      await drag.moveTo(bounds.centerLeft);
+      await tester.pump();
+      expect(tester.widget<Slider>(slider).value, 0);
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(GStorage.getSetting(depth), 0);
+      expect(find.text('0%'), findsOneWidget);
+      await tester.tapAt(bounds.center);
+      await tester.pumpAndSettle();
+      expect(GStorage.getSetting(depth), 50);
+    },
+  );
 
   for (final local in [false, true]) {
     test('Quest loops the demo for local playback = $local', () async {

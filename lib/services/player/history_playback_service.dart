@@ -4,6 +4,8 @@ import 'package:kazumi/pages/download/download_controller.dart';
 import 'package:kazumi/pages/video/video_playback_args.dart';
 import 'package:kazumi/plugins/plugins.dart';
 import 'package:kazumi/plugins/plugins_controller.dart';
+import 'package:kazumi/services/download/quest_library.dart';
+import 'package:kazumi/services/platform/quest_theater.dart';
 import 'package:kazumi/services/logging/logger.dart';
 import 'package:kazumi/services/plugin/rule_engine_models.dart'
     show RuleCancelToken;
@@ -43,6 +45,34 @@ class HistoryPlaybackService {
   }) async {
     if (HistoryEntryKind.normalize(history.entryKind) ==
         HistoryEntryKind.offline) {
+      if (QuestTheater.enabled &&
+          history.adapterName.startsWith(QuestLibrary.sourcePrefix)) {
+        try {
+          final records = await QuestLibrary.scan(
+            await QuestLibrary.locate(),
+            onlyId: history.bangumiItem.id,
+          );
+          for (final record in records) {
+            final episode = record.episodes[history.lastWatchEpisode];
+            if (record.pluginName != history.adapterName || episode == null)
+              continue;
+            return HistoryPlaybackReady(
+              OfflineVideoPlaybackArgs(
+                bangumiItem: history.bangumiItem,
+                pluginName: record.pluginName,
+                episodeNumber: episode.episodeNumber,
+                road: episode.road,
+                downloadedEpisodes: record.episodes.values.toList(),
+              ),
+            );
+          }
+        } catch (error) {
+          KazumiLogger().w('Unable to reopen Kazumi downloads', error: error);
+        }
+        return const HistoryPlaybackUnavailable(
+          '请在「离线下载 → 原版 Kazumi」中重新选择目录或刷新',
+        );
+      }
       final args = _offlineArgs(history);
       return args == null
           ? const HistoryPlaybackUnavailable('未找到可用缓存')

@@ -5,9 +5,6 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:kazumi/webview/video/impl/video_webview_android_impl.dart';
 import 'package:kazumi/webview/video/impl/video_webview_impl.dart';
-import 'package:kazumi/webview/video/impl/video_webview_windows_impl.dart';
-import 'package:kazumi/webview/video/impl/video_webview_linux_impl.dart';
-import 'package:kazumi/webview/video/impl/video_webview_apple_impl.dart';
 import 'package:kazumi/services/platform/webview_feature_service.dart';
 import 'package:kazumi/services/video_source/video_source_format.dart';
 import 'package:kazumi/utils/m3u8_parser.dart';
@@ -15,11 +12,7 @@ import 'package:kazumi/utils/media.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as path;
 
-typedef VideoParserEvent = ({
-  String url,
-  int offset,
-  VideoSourceFormat format,
-});
+typedef VideoParserEvent = ({String url, int offset, VideoSourceFormat format});
 
 abstract class VideoWebviewController<T> {
   // WebView controller.
@@ -66,11 +59,7 @@ abstract class VideoWebviewController<T> {
     String url, {
     VideoSourceFormat format = VideoSourceFormat.auto,
   }) {
-    _videoParserEventController.add((
-      url: url,
-      offset: offset,
-      format: format,
-    ));
+    _videoParserEventController.add((url: url, offset: offset, format: format));
   }
 
   /// Playlists fetched by non-GET requests cannot be replayed by URL, so they
@@ -121,15 +110,6 @@ abstract class VideoWebviewController<T> {
 
 class VideoWebviewControllerFactory {
   static VideoWebviewController getController() {
-    if (Platform.isWindows) {
-      return VideoWebviewWindowsImpl();
-    }
-    if (Platform.isLinux) {
-      return VideoWebviewLinuxImpl();
-    }
-    if (Platform.isMacOS || Platform.isIOS) {
-      return VideoWebviewAppleImpl();
-    }
     if (Platform.isAndroid &&
         WebViewFeatureService.isDocumentStartScriptSupported) {
       return VideoWebviewAndroidImpl();

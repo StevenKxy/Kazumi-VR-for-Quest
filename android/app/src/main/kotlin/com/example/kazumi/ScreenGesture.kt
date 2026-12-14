@@ -23,6 +23,9 @@ import kotlin.math.min
 import kotlin.math.sign
 
 private val interior = 0 to 0
+// A 6 x 6 m screen grabbed at one corner can extend a full diagonal
+// beyond the 12 m grab point. Keep the SDK and the handle hit test in sync.
+internal const val PANEL_RAY_LIMIT = 22f
 val panelButtons = ButtonBits.ButtonTriggerL or ButtonBits.ButtonTriggerR or ButtonBits.ButtonA
 
 data class ScreenFrame(val pose: Pose, val width: Float, val height: Float) {
@@ -34,7 +37,7 @@ data class ScreenFrame(val pose: Pose, val width: Float, val height: Float) {
         val direction = local.forward()
         if (abs(direction.z) < .01f) return null
         val distance = -local.t.z / direction.z
-        if (distance !in .01f..12f) return null
+        if (distance !in .01f..PANEL_RAY_LIMIT) return null
         return local.t + direction * distance
     }
 
@@ -87,13 +90,9 @@ class ScreenGesture(
     private var grab: Grab? = null
     val adjustingMain get() = grab?.target == library
     private val grip = ButtonBits.ButtonSqueezeL or ButtonBits.ButtonSqueezeR
-    // ThumbMotionMask also includes the capacitive thumb rest, even at neutral.
-    private val sticks = ButtonBits.ButtonThumbLU or ButtonBits.ButtonThumbLD or
-        ButtonBits.ButtonThumbLL or ButtonBits.ButtonThumbLR or
-        ButtonBits.ButtonThumbRU or ButtonBits.ButtonThumbRD or
-        ButtonBits.ButtonThumbRL or ButtonBits.ButtonThumbRR
     private val controllers = Query.where { has(Controller.id, Transform.id) }.build()
     private var heldDirections = 0
+    private val recenterClick = StickDoubleClick()
     private val scroll = SideScroll(theater)
     private val triggers = TriggerPressure()
 
@@ -106,6 +105,7 @@ class ScreenGesture(
     fun cancel() {
         grab = null
         heldDirections = 0
+        recenterClick.reset()
         triggers.reset()
         scroll.finish(cancel = true)
         theater.guide(null)
@@ -140,6 +140,7 @@ class ScreenGesture(
         var scrolling: Hit? = null
         var scrollButtons = 0
         var allButtons = 0
+        var changedButtons = 0
         var tracked = false
         var back: Hit? = null
         for (source in Query.eval(controllers)) {
@@ -148,6 +149,7 @@ class ScreenGesture(
             triggers.apply(source, controller)
             val buttons = controller.buttonState
             allButtons = allButtons or buttons
+            changedButtons = changedButtons or controller.changedButtons
             val held = grab
             if (held != null && held.owner != source) continue
             val pose = source.getComponent<Transform>().transform
@@ -175,7 +177,7 @@ class ScreenGesture(
             }
             if (down and ButtonBits.ButtonB != 0) back = hit
             if (hit.edge != interior) hover = hit
-            if (hit.panel != library && buttons and sticks != 0 && hit.edge == interior) {
+            if (hit.panel != library && buttons and stickDirections != 0 && hit.edge == interior) {
                 scrolling = hit
                 scrollButtons = buttons
             }
@@ -185,7 +187,11 @@ class ScreenGesture(
         // Release touches and back immediately. Only a direction carried over
         // from adjustment stays muted, until that direction is released.
         val adjusting = held != null || allButtons and grip != 0
-        heldDirections = if (adjusting) allButtons and sticks else heldDirections and allButtons
+        // Recenter also works when neither ray hits a panel.
+        if (recenterClick.update(allButtons, changedButtons, adjusting, SystemClock.uptimeMillis())) {
+            theater.requestRecenter()
+        }
+        heldDirections = if (adjusting) allButtons and stickDirections else heldDirections and allButtons
         theater.blockPanelInput(adjusting, heldDirections != 0)
         if (held != null) {
             scroll.finish(cancel = true)
@@ -196,7 +202,7 @@ class ScreenGesture(
         }
         theater.guide(hover?.frame, hover?.edge ?: interior)
         if (!adjusting && back != null) theater.back(back.panel)
-        val directions = scrollButtons and sticks and heldDirections.inv()
+        val directions = scrollButtons and stickDirections and heldDirections.inv()
         if (adjusting || scrolling == null || directions == 0 || allButtons and panelButtons != 0 || back != null) {
             scroll.finish(cancel = adjusting || back != null)
         } else {
@@ -238,7 +244,8 @@ class ScreenGesture(
         val zoom = axis(ButtonBits.ButtonThumbLR or ButtonBits.ButtonThumbRR,
             ButtonBits.ButtonThumbLL or ButtonBits.ButtonThumbRL)
         val distance = (held.point - held.controller.t).length()
-        held.depth = (held.depth + depth * dt).coerceIn(.3f - distance, 12f - distance)
+        // Re-grabbing a far edge must not pull the whole screen forward.
+        held.depth = (held.depth + depth * dt).coerceIn(.3f - distance, max(0f, 12f - distance))
         val minScale = .28f / min(start.width, start.height)
         val maxScale = 6f / max(start.width, start.height)
         held.scale = (held.scale * (1 + zoom * dt)).coerceIn(minScale, maxScale)

@@ -1,37 +1,103 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kazumi/bean/dialog/dialog_helper.dart';
+import 'package:kazumi/navigation.dart';
 import 'package:kazumi/modules/bangumi/bangumi_relation.dart';
 import 'package:kazumi/pages/player/controller/player_super_resolution.dart';
-import 'package:kazumi/pages/player/player_item_panel.dart';
+import 'package:kazumi/services/platform/quest_theater.dart';
 import 'package:kazumi/pages/player/super_resolution_dialog.dart';
 import 'package:kazumi/pages/video/player_content_tabs.dart';
 import 'package:kazumi/pages/video/quest_side_panel.dart';
 import 'package:kazumi/pages/video/quest_window.dart';
 
 void main() {
-  testWidgets('recenter waits two seconds and respects cancel', (tester) async {
-    await tester.pumpWidget(const MaterialApp(home: Scaffold()));
-    Future<bool?> open() => KazumiDialog.show<bool>(
-      context: tester.element(find.byType(Scaffold)),
-      builder: (_) => const QuestRecenterDialog(),
+  testWidgets('side panel slider drag retains the primary pointer button', (
+    tester,
+  ) async {
+    const channel = MethodChannel('com.kazumi.vr/side');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    int? id;
+    var value = 0.0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'open') id = call.arguments as int;
+      return null;
+    });
+    Future<void> send(String method, dynamic args) async {
+      await messenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(MethodCall(method, args)),
+        (data) => channel.codec.decodeEnvelope(data!),
+      );
+      await tester.pump();
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: QuestWindow(
+          aspectRatio: 2.4,
+          child: Stack(
+            children: [
+              QuestSidePanel(
+                onClose: () {},
+                builder: (_) => Material(
+                  child: Center(
+                    child: Slider(
+                      value: value,
+                      min: 0,
+                      max: 40,
+                      divisions: 40,
+                      onChanged: (next) => value = next,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
-    final result = open();
+    await send('pointer', [id, 0, .5, .5, 800]);
+    await send('pointer', [id, 1, .5, .5, 860]);
+    expect(value, 20);
+    await send('pointer', [id, 0, .05, .5, 1000]);
+    await send('pointer', [id, 2, .8, .5, 1040]);
+    await send('pointer', [id, 1, .8, .5, 1080]);
+    expect(value, greaterThan(25));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('recenter waits two seconds and respects cancel', (tester) async {
+    final events = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      QuestTheater.channel,
+      (call) async {
+        events.add(call);
+        return null;
+      },
+    );
+    await tester.pumpWidget(
+      MaterialApp(navigatorKey: rootNavigatorKey, home: const Scaffold()),
+    );
+    final result = QuestTheater.recenter();
     await tester.pump();
+    await QuestTheater.recenter();
     expect(find.textContaining('2 秒后'), findsOneWidget);
     await tester.pump(const Duration(seconds: 1));
     expect(find.textContaining('1 秒后'), findsOneWidget);
+    expect(events, isEmpty);
     await tester.pump(const Duration(seconds: 1));
-    expect(await result, isTrue);
+    await result;
+    expect(events.single.method, 'panel');
+    expect(events.single.arguments, 'center');
     await tester.pumpAndSettle();
 
-    final cancelled = open();
+    final cancelled = QuestTheater.recenter();
     await tester.pumpAndSettle();
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     await tester.pump(const Duration(seconds: 2));
-    expect(await cancelled, isNull);
+    await cancelled;
+    expect(events, hasLength(1));
     expect(find.byType(Scaffold), findsOneWidget);
   });
 

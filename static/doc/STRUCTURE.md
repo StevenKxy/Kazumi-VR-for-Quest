@@ -6,9 +6,9 @@ Kazumi/
 ├── test/                       # 测试用例
 ├── assets/                     # 静态资源（字体、图标与图片、Anime4K 着色器、BBCode 语法、免责声明等）
 ├── licenses/                   # 第三方依赖许可证与内置 CA 证书（ech_http、m3e_core）
-├── static/                     # 贡献文档（doc/）、应用截图（screenshot/）与静态素材（svg/）
-├── android/  ios/  linux/  macos/  windows/  web/   # 各平台宿主工程与原生桥接代码
-├── fastlane/                   # 商店元数据与构建依赖子模块
+├── static/doc/                 # 项目结构与上游贡献指引
+├── android/                    # Quest 宿主工程与空间窗口桥接
+├── tools/readme_animation/     # 操作动图与导出工具
 ├── .github/                    # CI/CD 工作流与 Issue / PR 模板
 ├── pubspec.yaml                # 依赖、版本与资源配置
 ├── analysis_options.yaml       # 静态分析与 Lint 规则
@@ -21,10 +21,10 @@ Kazumi/
 
 ```
 lib/
-├── main.dart                   # 应用入口（环境初始化、存储与网络启动、桌面窗口初始化）
+├── main.dart                   # 应用入口（环境初始化、存储与网络启动）
 ├── app_module.dart             # 根模块（组合 coreModule 与 indexModule）
 ├── core_module.dart            # 全局单例注册（Repository、跨模块 Service 与全局 Controller）
-├── app_widget.dart             # 应用外壳（主题、系统托盘、生命周期与窗口关闭拦截）
+├── app_widget.dart             # 应用外壳（主题、Quest Spatial 生命周期与播放窗口状态）
 ├── navigation.dart             # 全局 navigatorKey、routeObserver 与外部导航栈管理
 ├── hive_registrar.g.dart       # Hive CE Adapter 自动生成注册表
 │
@@ -36,7 +36,7 @@ lib/
 │   └── generated/              # ANTLR 生成的词法与语法分析器
 │
 ├── bean/                       # 通用 UI 组件
-│   ├── appbar/                 # 桌面拖拽顶栏与自适应系统 AppBar
+│   ├── appbar/                 # 自适应系统 AppBar
 │   ├── card/                   # 番剧、时间线、角色、评论、Staff、规则与调色板卡片
 │   ├── dialog/                 # 统一弹窗封装（KazumiDialog）、自适应底栏与弹窗任务队列
 │   ├── settings/               # 设置页通用脚手架、列表组件、镜像设置与 ThemeProvider
@@ -68,7 +68,7 @@ lib/
 │   ├── logs/                   # 运行日志查看页
 │   ├── menu/                   # 自适应主导航栏（底部导航 / 侧边栏）与路由可见性
 │   ├── my/                     # 个人空间与 Bangumi 账户概览页
-│   ├── onboarding/             # 首次启动引导页与 steps/ 分步视图（免责声明/镜像/规则/更新源）
+│   ├── onboarding/             # 首次启动引导页与步骤视图（免责声明/镜像/规则）
 │   ├── player/                 # 播放器组件、弹幕/评论/截图/一起看面板与 controller/ 细分控制器
 │   ├── plugin_editor/          # 规则管理、规则编辑器、规则商店与规则测试页
 │   ├── popular/                # 热门番剧推荐页
@@ -92,18 +92,17 @@ lib/
 │   ├── download/               # 离线下载管理、后台下载任务、目录授权与路径迁移
 │   ├── logging/                # 日志服务（KazumiLogger）
 │   ├── network/                # 代理管理、计费网络检测、镜像加速与代理感知图片缓存
-│   ├── platform/               # 桌面窗口配置、托盘与退出、刷新率、系统菜单、Windows 快捷方式与平台能力检测
+│   ├── platform/               # Quest Spatial 窗口、手柄、文件访问与 Android 平台能力
 │   ├── player/                 # 音频控制、外部播放器、DLNA 投屏、画中画、SyncPlay、截图导出与播放策略
 │   ├── plugin/                 # XPath / API 规则引擎、站点 Cookie、人机验证、规则导入解析与有效性追踪
 │   ├── shaders/                # Anime4K 着色器资源服务
 │   ├── storage/                # Hive 存储管理（GStorage）、设置键（SettingsKeys）与缓存清理
 │   ├── sync/                   # WebDAV、Bangumi 收藏、观看历史与弹幕屏蔽同步服务
-│   ├── update/                 # 自动更新检查、下载源选择与安装包下载
 │   └── video_source/           # 视频源地址解析服务（HTTP 解析、WebView 嗅探与解析池）
 │
 ├── utils/                      # 无状态工具函数（并发控制、M3U8 解析与去广告、加解密、格式化、搜索解析等）
 │
-└── webview/                    # 跨平台 WebView 抽象与各平台实现（impl/）
+└── webview/                    # Android WebView 接口与实现（impl/）
     ├── captcha/                # 站点人机验证 WebView
     └── video/                  # 视频源嗅探 WebView
 ```

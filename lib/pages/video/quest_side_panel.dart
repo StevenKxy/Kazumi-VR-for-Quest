@@ -119,7 +119,7 @@ class _QuestSidePanelState extends State<QuestSidePanel> {
       ..reset()
       ..start();
     try {
-      final image = await boundary.toImage(pixelRatio: 1.5);
+      final image = await boundary.toImage(pixelRatio: 2.0);
       final ByteData? pixels;
       try {
         pixels = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
@@ -155,13 +155,26 @@ class _QuestSidePanelState extends State<QuestSidePanel> {
     final args = call.arguments as List;
     if (args[0] != _id) return;
     final action = args[1] as int;
-    final position = Offset(args[2] * _size.width, args[3] * _size.height);
+    final boundary = _boundary;
+    if (boundary == null || !boundary.attached || !boundary.hasSize) {
+      _cancel();
+      return;
+    }
+    // The texture is local to the panel. Sliders also use globalToLocal,
+    // so the event and the hit test must include the main window's transform.
+    final local = Offset(args[2] * _size.width, args[3] * _size.height);
+    final position = boundary.localToGlobal(local);
     final time = Duration(milliseconds: args[4] as int);
     final binding = GestureBinding.instance;
     if (action == 0) {
       _cancel();
       final result = BoxHitTestResult();
-      if (_boundary?.hitTest(result, position: position) != true) return;
+      final hit = result.addWithPaintTransform(
+        transform: boundary.getTransformTo(null),
+        position: position,
+        hitTest: (result, point) => boundary.hitTest(result, position: point),
+      );
+      if (!hit) return;
       result.add(HitTestEntry(binding));
       _hit = result;
       _pointer = --_nextPointer;
@@ -170,6 +183,7 @@ class _QuestSidePanelState extends State<QuestSidePanel> {
           timeStamp: time,
           pointer: _pointer,
           position: position,
+          buttons: kPrimaryButton,
         ),
         result,
       );
@@ -181,6 +195,7 @@ class _QuestSidePanelState extends State<QuestSidePanel> {
             pointer: _pointer,
             position: position,
             delta: position - _position,
+            buttons: kPrimaryButton,
           ),
           _hit,
         );

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Kazumi VR · Material Design 控件动画</title>
+  <style>
+    :root {
+      font-family: Roboto, "Noto Sans SC", system-ui, sans-serif;
+      color: #172b28;
+      background: #edf3f2;
+      font-synthesis: none;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      display: grid;
+      place-items: center;
+      min-height: 100vh;
+      margin: 0;
+      padding: 24px;
+      background: radial-gradient(ellipse at 50% 13%, #daf1e9 0, transparent 48%), #edf3f2;
+    }
+
+    main {
+      width: min(92vw, 800px);
+      padding: 20px;
+      border: 1px solid #dfe8e5;
+      border-radius: 32px;
+      background: #f8faf9;
+      box-shadow: 0 12px 32px #172b2812, 0 2px 8px #172b280b;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      border-radius: 24px;
+      background: white;
+    }
+
+    nav {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      margin-top: 18px;
+    }
+
+    button, select {
+      height: 48px;
+      padding: 0 18px;
+      border: 0;
+      border-radius: 16px;
+      background: #e2efec;
+      color: #173c37;
+      font: inherit;
+      font-size: 15px;
+      cursor: pointer;
+    }
+
+    button {
+      min-width: 104px;
+      background: #006b5f;
+      color: white;
+      box-shadow: 0 2px 4px #163d3524;
+    }
+
+    select { min-width: min(230px, 45vw); }
+    button:focus-visible, select:focus-visible {
+      outline: 3px solid #52bca6;
+      outline-offset: 2px;
+    }
+
+    @media (max-width: 480px) {
+      main { padding: 12px; border-radius: 24px; }
+      nav { gap: 6px; }
+      button, select { min-width: 0; padding: 0 10px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <canvas id="view" width="640" height="480" role="img" aria-label="Quest Touch Plus 控件与空间窗口操作示意"></canvas>
+    <nav aria-label="操作动画">
+      <button id="last" type="button">上一项</button>
+      <select id="scene" aria-label="选择操作动画"></select>
+      <button id="next" type="button">下一项</button>
+    </nav>
+  </main>
+  <script type="module" src="./motion.js"></script>
+</body>
+</html>

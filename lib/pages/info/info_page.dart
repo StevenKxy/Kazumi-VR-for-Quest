@@ -1,23 +1,20 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:flutter_modular/flutter_modular.dart';
-import 'package:window_manager/window_manager.dart';
 
-import 'package:kazumi/bean/appbar/drag_to_move_bar.dart' as dtb;
 import 'package:kazumi/bean/card/bangumi_info_card.dart';
 import 'package:kazumi/bean/card/network_img_layer.dart';
 import 'package:kazumi/bean/dialog/adaptive_bottom_sheet.dart';
 import 'package:kazumi/bean/dialog/dialog_helper.dart';
 import 'package:kazumi/bean/widget/collect_button.dart';
-import 'package:kazumi/bean/widget/embedded_native_control_area.dart';
 import 'package:kazumi/modules/bangumi/bangumi_item.dart';
 import 'package:kazumi/pages/collect/collect_controller.dart';
 import 'package:kazumi/pages/video/quest_side_panel.dart';
 import 'package:kazumi/services/platform/quest_theater.dart';
+import 'package:kazumi/utils/device.dart';
 import 'package:kazumi/pages/info/info_actions_menu.dart';
 import 'package:kazumi/pages/info/info_controller.dart';
 import 'package:kazumi/pages/info/info_tabview.dart';
@@ -25,9 +22,7 @@ import 'package:kazumi/pages/info/rating_review_dialog.dart';
 import 'package:kazumi/pages/info/source_sheet.dart';
 import 'package:kazumi/plugins/plugins_controller.dart';
 import 'package:kazumi/services/logging/logger.dart';
-import 'package:kazumi/services/platform/desktop_window_config.dart';
 import 'package:kazumi/services/storage/storage.dart';
-import 'package:kazumi/utils/device.dart';
 
 class InfoPage extends StatefulWidget {
   const InfoPage({
@@ -39,11 +34,11 @@ class InfoPage extends StatefulWidget {
   });
 
   factory InfoPage.playback(BangumiItem item, VoidCallback onClose) => InfoPage(
-        inputBangumiItem: item,
-        infoController: InfoController(inject<CollectController>()),
-        pluginsController: inject<PluginsController>(),
-        onClose: onClose,
-      );
+    inputBangumiItem: item,
+    infoController: InfoController(inject<CollectController>()),
+    pluginsController: inject<PluginsController>(),
+    onClose: onClose,
+  );
 
   final VoidCallback? onClose;
 
@@ -64,8 +59,9 @@ class _InfoPageState extends State<InfoPage>
     '关联',
     '制作人员',
   ];
-  static const Duration _minimumBangumiInfoLoadingDuration =
-      Duration(milliseconds: 600);
+  static const Duration _minimumBangumiInfoLoadingDuration = Duration(
+    milliseconds: 600,
+  );
 
   InfoController get infoController => widget.infoController;
   late final TabController infoTabController;
@@ -101,8 +97,9 @@ class _InfoPageState extends State<InfoPage>
       charactersIsEmpty = false;
     });
     try {
-      await infoController
-          .queryBangumiCharactersByID(infoController.bangumiItem.id);
+      await infoController.queryBangumiCharactersByID(
+        infoController.bangumiItem.id,
+      );
       if (mounted) {
         setState(() {
           charactersIsLoading = false;
@@ -130,8 +127,9 @@ class _InfoPageState extends State<InfoPage>
       staffIsEmpty = false;
     });
     try {
-      await infoController
-          .queryBangumiStaffsByID(infoController.bangumiItem.id);
+      await infoController.queryBangumiStaffsByID(
+        infoController.bangumiItem.id,
+      );
       if (mounted) {
         setState(() {
           staffIsLoading = false;
@@ -153,8 +151,9 @@ class _InfoPageState extends State<InfoPage>
 
   Future<void> loadRelations() async {
     try {
-      await infoController
-          .queryBangumiRelationsByID(infoController.bangumiItem.id);
+      await infoController.queryBangumiRelationsByID(
+        infoController.bangumiItem.id,
+      );
     } catch (e) {
       KazumiLogger().e('InfoPage: failed to load relations', error: e);
     }
@@ -168,8 +167,9 @@ class _InfoPageState extends State<InfoPage>
     });
     try {
       await infoController.queryBangumiCommentsByID(
-          infoController.bangumiItem.id,
-          refresh: !loadMore);
+        infoController.bangumiItem.id,
+        refresh: !loadMore,
+      );
       if (mounted) {
         setState(() {
           commentsIsLoading = false;
@@ -315,8 +315,10 @@ class _InfoPageState extends State<InfoPage>
         type: 'attach',
       );
     } catch (e) {
-      KazumiLogger()
-          .e('InfoPage: failed to query bangumi info by ID', error: e);
+      KazumiLogger().e(
+        'InfoPage: failed to query bangumi info by ID',
+        error: e,
+      );
     } finally {
       if (mounted) {
         await _waitForMinimumBangumiInfoLoadingDuration(loadingStartedAt);
@@ -354,7 +356,8 @@ class _InfoPageState extends State<InfoPage>
   }
 
   Future<void> _waitForMinimumBangumiInfoLoadingDuration(
-      DateTime loadingStartedAt) async {
+    DateTime loadingStartedAt,
+  ) async {
     final elapsed = DateTime.now().difference(loadingStartedAt);
     final remaining = _minimumBangumiInfoLoadingDuration - elapsed;
     if (remaining > Duration.zero) {
@@ -364,8 +367,6 @@ class _InfoPageState extends State<InfoPage>
 
   @override
   Widget build(BuildContext context) {
-    final showWindowButton = DesktopWindowConfig.showWindowButton;
-    final topOffset = Platform.isMacOS && showWindowButton ? 22.0 : 0.0;
     final page = Scaffold(
       body: NestedScrollView(
         headerSliverBuilder: (BuildContext context, bool innerBoxIsScrolled) {
@@ -373,83 +374,77 @@ class _InfoPageState extends State<InfoPage>
             SliverOverlapAbsorber(
               handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
               sliver: SliverAppBar.medium(
-                title: EmbeddedNativeControlArea(
-                  child: dtb.DragToMoveArea(
-                    child: Container(
-                      width: double.infinity,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        infoController.bangumiItem.nameCn == ''
-                            ? infoController.bangumiItem.name
-                            : infoController.bangumiItem.nameCn,
-                      ),
-                    ),
+                title: Container(
+                  width: double.infinity,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    infoController.bangumiItem.nameCn == ''
+                        ? infoController.bangumiItem.name
+                        : infoController.bangumiItem.nameCn,
                   ),
                 ),
                 automaticallyImplyLeading: false,
                 scrolledUnderElevation: 0.0,
-                leading: EmbeddedNativeControlArea(
-                  child: IconButton(
-                    onPressed: widget.onClose ?? () => context.maybePop(),
-                    icon: Icon(widget.onClose != null && !Navigator.canPop(context)
+                leading: IconButton(
+                  onPressed: widget.onClose ?? () => context.maybePop(),
+                  icon: Icon(
+                    widget.onClose != null && !Navigator.canPop(context)
                         ? Icons.close
-                        : Icons.arrow_back),
+                        : Icons.arrow_back,
                   ),
                 ),
                 actions: [
                   if (innerBoxIsScrolled)
-                    EmbeddedNativeControlArea(
-                      child: CollectButton(
-                        bangumiItem: infoController.bangumiItem,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  EmbeddedNativeControlArea(
-                    child: InfoActionsMenu(
+                    CollectButton(
                       bangumiItem: infoController.bangumiItem,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
-                  ),
-                  if (isDesktop() && !showWindowButton)
-                    CloseButton(onPressed: () => windowManager.close()),
+                  InfoActionsMenu(bangumiItem: infoController.bangumiItem),
                   SizedBox(width: 8),
                 ],
-                toolbarHeight: kToolbarHeight + topOffset,
+                toolbarHeight: kToolbarHeight,
                 stretch: true,
                 centerTitle: false,
-                expandedHeight:
-                    308 + kTextTabBarHeight + kToolbarHeight + topOffset,
-                collapsedHeight: kTextTabBarHeight +
+                expandedHeight: 308 + kTextTabBarHeight + kToolbarHeight,
+                collapsedHeight:
+                    kTextTabBarHeight +
                     kToolbarHeight +
-                    MediaQuery.paddingOf(context).top +
-                    topOffset,
+                    MediaQuery.paddingOf(context).top,
                 flexibleSpace: FlexibleSpaceBar(
                   collapseMode: CollapseMode.pin,
-                  background: Observer(builder: (context) {
-                    final showBangumiInfoSkeleton =
-                        _isShowingBangumiInfoSkeleton;
-                    return Stack(
-                      children: [
-                        if (!showBangumiInfoSkeleton)
-                          Positioned.fill(
-                            bottom: kTextTabBarHeight,
-                            child: IgnorePointer(
-                              child: _InfoHeaderBackground(
-                                imageUrl: infoController
-                                        .bangumiItem.images['large'] ??
-                                    '',
+                  background: Observer(
+                    builder: (context) {
+                      final showBangumiInfoSkeleton =
+                          _isShowingBangumiInfoSkeleton;
+                      return Stack(
+                        children: [
+                          if (!showBangumiInfoSkeleton)
+                            Positioned.fill(
+                              bottom: kTextTabBarHeight,
+                              child: IgnorePointer(
+                                child: _InfoHeaderBackground(
+                                  imageUrl:
+                                      infoController
+                                          .bangumiItem
+                                          .images['large'] ??
+                                      '',
+                                ),
                               ),
                             ),
-                          ),
-                        SafeArea(
-                          bottom: false,
-                          child: EmbeddedNativeControlArea(
+                          SafeArea(
+                            bottom: false,
                             child: Align(
                               alignment: Alignment.topCenter,
                               child: Padding(
                                 padding: const EdgeInsets.fromLTRB(
-                                    16, kToolbarHeight, 16, 0),
+                                  16,
+                                  kToolbarHeight,
+                                  16,
+                                  0,
+                                ),
                                 child: BangumiInfoCardV(
-                                  personalRating: infoController.interest?.personalRating,
+                                  personalRating:
+                                      infoController.interest?.personalRating,
                                   bangumiItem: infoController.bangumiItem,
                                   isLoading: showBangumiInfoSkeleton,
                                   showRating: showRating,
@@ -457,10 +452,10 @@ class _InfoPageState extends State<InfoPage>
                               ),
                             ),
                           ),
-                        ),
-                      ],
-                    );
-                  }),
+                        ],
+                      );
+                    },
+                  ),
                 ),
                 forceElevated: innerBoxIsScrolled,
                 bottom: TabBar(
@@ -474,42 +469,46 @@ class _InfoPageState extends State<InfoPage>
             ),
           ];
         },
-        body: Observer(builder: (context) {
-          final showBangumiInfoSkeleton = _isShowingBangumiInfoSkeleton;
-          return InfoTabView(
-            tabController: infoTabController,
-            bangumiItem: infoController.bangumiItem,
-            interest: infoController.interest,
-            commentsQueryTimeout: commentsQueryTimeout,
-            commentsHasLoaded: commentsHasLoaded,
-            charactersQueryTimeout: charactersQueryTimeout,
-            charactersIsEmpty: charactersIsEmpty,
-            staffQueryTimeout: staffQueryTimeout,
-            staffIsEmpty: staffIsEmpty,
-            loadMoreComments: loadMoreComments,
-            loadCharacters: loadCharacters,
-            loadStaff: loadStaff,
-            commentsList: infoController.commentsList.toList(growable: false),
-            commentsIsLoading: commentsIsLoading,
-            onWriteReview: _openReviewEditor,
-            characterList: infoController.characterList,
-            staffList: infoController.staffList,
-            relationList: infoController.relationList,
-            relationsIsLoading: infoController.relationsIsLoading,
-            relationsQueryTimeout: infoController.relationsQueryTimeout,
-            relationsHasLoaded: infoController.relationsHasLoaded,
-            loadRelations: loadRelations,
-            onRelated: widget.onClose == null ? null : _openRelated,
-            isLoading: showBangumiInfoSkeleton,
-          );
-        }),
+        body: Observer(
+          builder: (context) {
+            final showBangumiInfoSkeleton = _isShowingBangumiInfoSkeleton;
+            return InfoTabView(
+              tabController: infoTabController,
+              bangumiItem: infoController.bangumiItem,
+              interest: infoController.interest,
+              commentsQueryTimeout: commentsQueryTimeout,
+              commentsHasLoaded: commentsHasLoaded,
+              charactersQueryTimeout: charactersQueryTimeout,
+              charactersIsEmpty: charactersIsEmpty,
+              staffQueryTimeout: staffQueryTimeout,
+              staffIsEmpty: staffIsEmpty,
+              loadMoreComments: loadMoreComments,
+              loadCharacters: loadCharacters,
+              loadStaff: loadStaff,
+              commentsList: infoController.commentsList.toList(growable: false),
+              commentsIsLoading: commentsIsLoading,
+              onWriteReview: _openReviewEditor,
+              characterList: infoController.characterList,
+              staffList: infoController.staffList,
+              relationList: infoController.relationList,
+              relationsIsLoading: infoController.relationsIsLoading,
+              relationsQueryTimeout: infoController.relationsQueryTimeout,
+              relationsHasLoaded: infoController.relationsHasLoaded,
+              loadRelations: loadRelations,
+              onRelated: widget.onClose == null ? null : _openRelated,
+              isLoading: showBangumiInfoSkeleton,
+            );
+          },
+        ),
       ),
-      floatingActionButton: widget.onClose != null ? null : FloatingActionButton.extended(
-        tooltip: '开始观看',
-        onPressed: _startWatching,
-        label: const Text('开始观看'),
-        icon: const Icon(Icons.play_arrow_rounded),
-      ),
+      floatingActionButton: widget.onClose != null
+          ? null
+          : FloatingActionButton.extended(
+              tooltip: '开始观看',
+              onPressed: _startWatching,
+              label: const Text('开始观看'),
+              icon: const Icon(Icons.play_arrow_rounded),
+            ),
     );
     if (!QuestTheater.enabled || widget.onClose != null) return page;
     return Stack(
@@ -542,9 +541,7 @@ class _InfoPageState extends State<InfoPage>
 }
 
 class _InfoHeaderBackground extends StatelessWidget {
-  const _InfoHeaderBackground({
-    required this.imageUrl,
-  });
+  const _InfoHeaderBackground({required this.imageUrl});
 
   static const double _downsample = 0.5;
   static const double _blurSigma = 15.0;
@@ -582,10 +579,7 @@ class _InfoHeaderBackground extends StatelessWidget {
                   return const LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.white,
-                      Colors.transparent,
-                    ],
+                    colors: [Colors.white, Colors.transparent],
                     stops: [0.8, 1],
                   ).createShader(bounds);
                 },

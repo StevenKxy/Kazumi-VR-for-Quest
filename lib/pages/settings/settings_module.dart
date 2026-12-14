@@ -9,6 +9,7 @@ import 'package:kazumi/pages/settings/danmaku/danmaku_module.dart';
 import 'package:kazumi/pages/settings/decoder_settings.dart';
 import 'package:kazumi/pages/settings/displaymode_settings.dart';
 import 'package:kazumi/pages/settings/download_settings.dart';
+import 'package:kazumi/pages/settings/environment_settings.dart';
 import 'package:kazumi/pages/settings/interface_settings.dart';
 import 'package:kazumi/pages/settings/keyboard_settings.dart';
 import 'package:kazumi/pages/settings/player_settings.dart';
@@ -63,6 +64,8 @@ final settingsModule = createModule(
           )
           ..route('/player',
               child: (context, state) => const PlayerSettingsPage())
+          ..route('/environment',
+              child: (context, state) => const EnvironmentSettingsPage())
           ..route(
             '/player/decoder',
             child: (context, state) => const DecoderSettings(),

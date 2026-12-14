@@ -18,7 +18,7 @@ class QuestSideView(
     context: Context,
     private val pointer: (Int, Float, Float, Long) -> Unit,
 ) : View(context) {
-    private val frame = Bitmap.createBitmap(540, 720, Bitmap.Config.ARGB_8888)
+    private val frame = Bitmap.createBitmap(720, 960, Bitmap.Config.ARGB_8888)
 
     fun update(bytes: ByteArray) {
         if (bytes.size != frame.byteCount) return

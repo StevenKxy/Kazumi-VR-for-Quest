@@ -288,15 +288,6 @@ class MainActivity: AudioServiceActivity() {
         downloadDirectoryHandler?.onActivityResult(requestCode, resultCode, data)
     }
 
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        downloadDirectoryHandler?.onRequestPermissionsResult(requestCode)
-    }
-
     private fun getAndroidSdkVersion(): Int {
         return Build.VERSION.SDK_INT
     }
