@@ -1,3 +1,4 @@
+import 'package:kazumi/services/platform/quest_theater.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show FilteringTextInputFormatter;
@@ -6,6 +7,7 @@ import 'package:kazumi/bean/dialog/dialog_helper.dart';
 import 'package:kazumi/bean/settings/settings_detail_scaffold.dart';
 import 'package:kazumi/bean/settings/settings_dropdown_tile.dart';
 import 'package:kazumi/pages/player/controller/player_aspect_ratio.dart';
+import 'package:kazumi/pages/player/controller/player_super_resolution.dart';
 import 'package:kazumi/pages/settings/low_memory_mode_settings.dart';
 import 'package:kazumi/utils/constants.dart';
 import 'package:kazumi/services/storage/storage.dart';
@@ -299,6 +301,9 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
                   context.pushNamed('/settings/player/super');
                 },
                 title: Text('超分辨率'),
+                description: QuestTheater.enabled
+                    ? const Text(questSuperResolutionHint)
+                    : null,
               ),
             ],
           ),
@@ -392,7 +397,7 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
                     setState(() {});
                   },
                   title: Text('滑动手势'),
-                  description: Text('竖向滑动调节音量和亮度'),
+                  description: Text(QuestTheater.enabled ? '在画面右侧竖向滑动调节音量' : '竖向滑动调节音量和亮度'),
                   initialValue: brightnessVolumeGesture,
                 ),
               SettingsTile.switchTile(

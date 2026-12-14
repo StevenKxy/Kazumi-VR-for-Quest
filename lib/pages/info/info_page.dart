@@ -15,6 +15,9 @@ import 'package:kazumi/bean/dialog/dialog_helper.dart';
 import 'package:kazumi/bean/widget/collect_button.dart';
 import 'package:kazumi/bean/widget/embedded_native_control_area.dart';
 import 'package:kazumi/modules/bangumi/bangumi_item.dart';
+import 'package:kazumi/pages/collect/collect_controller.dart';
+import 'package:kazumi/pages/video/quest_side_panel.dart';
+import 'package:kazumi/services/platform/quest_theater.dart';
 import 'package:kazumi/pages/info/info_actions_menu.dart';
 import 'package:kazumi/pages/info/info_controller.dart';
 import 'package:kazumi/pages/info/info_tabview.dart';
@@ -32,7 +35,17 @@ class InfoPage extends StatefulWidget {
     required this.inputBangumiItem,
     required this.infoController,
     required this.pluginsController,
+    this.onClose,
   });
+
+  factory InfoPage.playback(BangumiItem item, VoidCallback onClose) => InfoPage(
+        inputBangumiItem: item,
+        infoController: InfoController(inject<CollectController>()),
+        pluginsController: inject<PluginsController>(),
+        onClose: onClose,
+      );
+
+  final VoidCallback? onClose;
 
   final BangumiItem inputBangumiItem;
   final InfoController infoController;
@@ -58,6 +71,7 @@ class _InfoPageState extends State<InfoPage>
   late final TabController infoTabController;
   late final bool showRating;
 
+  bool _sourcesOpen = false;
   bool commentsIsLoading = false;
   bool charactersIsLoading = false;
   bool commentsQueryTimeout = false;
@@ -328,6 +342,10 @@ class _InfoPageState extends State<InfoPage>
       );
       return;
     }
+    if (QuestTheater.enabled) {
+      setState(() => _sourcesOpen = !_sourcesOpen);
+      return;
+    }
     showAdaptiveBottomSheet<void>(
       context: context,
       maxHeightFactor: 0.88,
@@ -348,7 +366,7 @@ class _InfoPageState extends State<InfoPage>
   Widget build(BuildContext context) {
     final showWindowButton = DesktopWindowConfig.showWindowButton;
     final topOffset = Platform.isMacOS && showWindowButton ? 22.0 : 0.0;
-    return Scaffold(
+    final page = Scaffold(
       body: NestedScrollView(
         headerSliverBuilder: (BuildContext context, bool innerBoxIsScrolled) {
           return <Widget>[
@@ -372,10 +390,10 @@ class _InfoPageState extends State<InfoPage>
                 scrolledUnderElevation: 0.0,
                 leading: EmbeddedNativeControlArea(
                   child: IconButton(
-                    onPressed: () {
-                      context.maybePop();
-                    },
-                    icon: Icon(Icons.arrow_back),
+                    onPressed: widget.onClose ?? () => context.maybePop(),
+                    icon: Icon(widget.onClose != null && !Navigator.canPop(context)
+                        ? Icons.close
+                        : Icons.arrow_back),
                   ),
                 ),
                 actions: [
@@ -481,17 +499,45 @@ class _InfoPageState extends State<InfoPage>
             relationsQueryTimeout: infoController.relationsQueryTimeout,
             relationsHasLoaded: infoController.relationsHasLoaded,
             loadRelations: loadRelations,
+            onRelated: widget.onClose == null ? null : _openRelated,
             isLoading: showBangumiInfoSkeleton,
           );
         }),
       ),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: widget.onClose != null ? null : FloatingActionButton.extended(
         tooltip: '开始观看',
         onPressed: _startWatching,
         label: const Text('开始观看'),
         icon: const Icon(Icons.play_arrow_rounded),
       ),
     );
+    if (!QuestTheater.enabled || widget.onClose != null) return page;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        page,
+        if (_sourcesOpen)
+          QuestSidePanel(
+            onClose: _closeSources,
+            builder: (_) => SourceSheet(
+              infoController: infoController,
+              onClose: _closeSources,
+              onPlay: (args) {
+                _closeSources();
+                context.pushNamed('/video/', arguments: args);
+              },
+            ),
+          ),
+      ],
+    );
+  }
+
+  void _closeSources() => setState(() => _sourcesOpen = false);
+
+  void _openRelated(BangumiItem item) {
+    final navigator = Navigator.of(context);
+    final page = InfoPage.playback(item, () => navigator.pop());
+    navigator.push(MaterialPageRoute<void>(builder: (_) => page));
   }
 }
 

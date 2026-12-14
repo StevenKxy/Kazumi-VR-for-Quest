@@ -18,7 +18,10 @@ import android.net.Uri
 import android.app.PictureInPictureParams
 import android.graphics.drawable.Icon
 import android.util.Rational
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
+import java.lang.ref.WeakReference
 import androidx.annotation.NonNull
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -31,6 +34,58 @@ import com.ryanheise.audioservice.AudioService
 import com.ryanheise.audioservice.AudioServiceActivity
 
 class MainActivity: AudioServiceActivity() {
+    override fun getTransparencyMode() = io.flutter.embedding.android.TransparencyMode.transparent
+    override fun getRenderMode() = io.flutter.embedding.android.RenderMode.texture
+    private var downEvent: MotionEvent? = null
+
+    fun cancelPanelTouch() {
+        val event = downEvent ?: return
+        downEvent = null
+        event.action = MotionEvent.ACTION_CANCEL
+        super.dispatchTouchEvent(event)
+        event.recycle()
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (TheaterActivity.current?.inputBlocked == true) return true
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downEvent?.recycle()
+                downEvent = MotionEvent.obtainNoHistory(event)
+            }
+            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_UP -> {
+                if (downEvent == null) return true
+                downEvent?.recycle()
+                downEvent = null
+            }
+            MotionEvent.ACTION_MOVE -> if (downEvent == null) return true
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        val theater = TheaterActivity.current
+        theater?.readAxes(event)
+        if (theater?.inputBlocked == true) return true
+        if (event.actionMasked == MotionEvent.ACTION_SCROLL && theater?.scrollBlocked == true) return true
+        return super.dispatchGenericMotionEvent(event)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val theater = TheaterActivity.current
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            if (theater?.scrollBlocked == true &&
+                event.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT
+            ) return true
+            if (theater?.inputBlocked == true && (KeyEvent.isGamepadButton(event.keyCode) ||
+                    event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_BACK)
+            ) return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private var theaterChannel: MethodChannel? = null
+    private var sideChannel: MethodChannel? = null
     private val CHANNEL = "com.predidit.kazumi/intent"
     private val STORAGE_CHANNEL = "com.predidit.kazumi/storage"
     private val PIP_CHANNEL = "com.predidit.kazumi/pip"
@@ -76,6 +131,20 @@ class MainActivity: AudioServiceActivity() {
     }
 
     override fun onDestroy() {
+        downEvent?.recycle()
+        downEvent = null
+        if (TheaterActivity.main.get() === this) TheaterActivity.main.clear()
+        sideChannel?.let { channel ->
+            channel.setMethodCallHandler(null)
+            if (TheaterActivity.sideChannel === channel) TheaterActivity.sideChannel = null
+        }
+        theaterChannel?.let { channel ->
+            channel.setMethodCallHandler(null)
+            if (TheaterActivity.channel === channel) {
+                TheaterActivity.channel = null
+                TheaterActivity.navigation = null
+            }
+        }
         downloadDirectoryChannel?.setMethodCallHandler(null)
         downloadDirectoryChannel = null
         downloadDirectoryHandler?.dispose()
@@ -107,6 +176,32 @@ class MainActivity: AudioServiceActivity() {
 
     override fun configureFlutterEngine(@NonNull flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        TheaterActivity.main = WeakReference(this)
+        sideChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger, "com.kazumi.vr/side"
+        ).also { channel ->
+            TheaterActivity.sideChannel = channel
+            channel.setMethodCallHandler { call, result ->
+                val theater = TheaterActivity.current
+                if (theater == null) result.success(null) else theater.handleSide(call, result)
+            }
+        }
+        theaterChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger, "com.kazumi.vr/theater"
+        ).also { channel ->
+            TheaterActivity.channel = channel
+            TheaterActivity.navigation = flutterEngine.navigationChannel
+            channel.setMethodCallHandler { call, result ->
+                val theater = TheaterActivity.current
+                when {
+                    call.method == "available" -> result.success(theater != null)
+                    call.method == "release" && theater == null -> result.success(null)
+                    theater == null -> result.error("closed", "影院已关闭", null)
+                    else -> theater.handle(call, result)
+                }
+            }
+        }
+        android.util.Log.i("KazumiVR", "Flutter library attached")
         downloadDirectoryHandler = DownloadDirectoryHandler(this)
         downloadDirectoryChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger, DownloadDirectoryHandler.CHANNEL
@@ -235,7 +330,7 @@ class MainActivity: AudioServiceActivity() {
 
     // Cover the surface with black until Flutter renders the resized frame.
     private fun refreshWindowBackground() {
-        val blackBackground = inPipMode || pipInPlayerPage
+        val blackBackground = inPipMode
         if (blackBackground == windowBackgroundOverridden) {
             return
         }

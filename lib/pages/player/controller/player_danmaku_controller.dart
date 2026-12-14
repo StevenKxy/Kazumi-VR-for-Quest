@@ -1,10 +1,14 @@
 // ignore_for_file: library_private_types_in_public_api
 
+import 'dart:convert';
+
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:canvas_danmaku/canvas_danmaku.dart' as canvas;
 import 'package:kazumi/modules/danmaku/danmaku_module.dart';
 import 'package:kazumi/pages/download/download_controller.dart';
 import 'package:kazumi/request/apis/danmaku_api.dart';
 import 'package:kazumi/services/logging/logger.dart';
+import 'package:kazumi/services/platform/quest_theater.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:mobx/mobx.dart';
 import 'package:kazumi/utils/danmaku.dart';
@@ -25,6 +29,7 @@ class DanmakuLoadResult {
     required this.danmakus,
     required this.bangumiID,
     required this.status,
+    this.loopSeconds = 0,
   });
 
   factory DanmakuLoadResult.success({
@@ -53,6 +58,7 @@ class DanmakuLoadResult {
   final List<DanmakuEntry> danmakus;
   final int bangumiID;
   final DanmakuLoadStatus status;
+  final int loopSeconds;
 
   bool get hasDanmakus => status == DanmakuLoadStatus.success;
 
@@ -77,6 +83,28 @@ abstract class _PlayerDanmakuController with Store {
   bool danmakuLoading = false;
 
   int bangumiID = 0;
+  int _loopSeconds = 0;
+
+  bool get enabledByDefault =>
+      QuestTheater.enabled ||
+      GStorage.getSetting(SettingsKeys.danmakuEnabledByDefault);
+
+  static final _questDemo = _loadQuestDemo();
+
+  static Future<DanmakuLoadResult> _loadQuestDemo() async {
+    final data =
+        jsonDecode(await rootBundle.loadString('assets/quest_danmaku.json'))
+            as Map<String, dynamic>;
+    return DanmakuLoadResult(
+      danmakus: (data['comments'] as List)
+          .cast<Map<String, dynamic>>()
+          .map(DanmakuEntry.fromJson)
+          .toList(growable: false),
+      bangumiID: 0,
+      status: DanmakuLoadStatus.success,
+      loopSeconds: data['duration'] as int,
+    );
+  }
 
   double get timelineOffsetSeconds {
     final offset = GStorage.getSetting(SettingsKeys.danmakuTimeOffset);
@@ -88,7 +116,25 @@ abstract class _PlayerDanmakuController with Store {
     final offset = timelineOffsetSeconds;
     final start = from.inMicroseconds / Duration.microsecondsPerSecond - offset;
     final end = to.inMicroseconds / Duration.microsecondsPerSecond - offset;
+    if (_loopSeconds > 0 && end > _loopSeconds) {
+      return _loopedRange(start, end, _loopSeconds);
+    }
     return danDanmakus.getRange(_firstIndexAt(start), _firstIndexAt(end));
+  }
+
+  // Split at cycle boundaries so an offset or a seek cannot skip the first cue.
+  Iterable<DanmakuEntry> _loopedRange(
+    double start,
+    double end,
+    int period,
+  ) sync* {
+    final firstCycle = start > 0 ? start ~/ period : 0;
+    for (var base = firstCycle * period; base < end; base += period) {
+      yield* danDanmakus.getRange(
+        _firstIndexAt(start - base),
+        _firstIndexAt(end - base),
+      );
+    }
   }
 
   int _firstIndexAt(double seconds) {
@@ -116,6 +162,7 @@ abstract class _PlayerDanmakuController with Store {
     String pluginName,
     int episode,
   ) async {
+    if (QuestTheater.enabled) return _questDemo;
     if (isLocalPlayback()) {
       return await _fetchCachedDanmaku(
         bangumiId,
@@ -141,6 +188,7 @@ abstract class _PlayerDanmakuController with Store {
     required bool enableDanmaku,
   }) {
     bangumiID = result.bangumiID;
+    _loopSeconds = result.loopSeconds;
     addDanmakus(result.danmakus);
     danmakuOn = enableDanmaku;
     danmakuLoading = false;
@@ -275,6 +323,7 @@ abstract class _PlayerDanmakuController with Store {
     danmakuLoading = true;
     try {
       danDanmakus.clear();
+      _loopSeconds = 0;
       var res = await DanmakuApi.getDanDanmakuByEpisodeID(episodeID);
       addDanmakus(res);
       return res.isNotEmpty;

@@ -24,6 +24,7 @@ import 'package:mobx/mobx.dart';
 import 'package:kazumi/utils/device.dart';
 import 'package:kazumi/utils/media.dart';
 import 'package:kazumi/services/platform/platform_environment_service.dart';
+import 'package:kazumi/services/platform/quest_theater.dart';
 
 part 'player_playback_controller.g.dart';
 
@@ -34,6 +35,8 @@ final class _OwnedPlayer {
   _OwnedPlayer(this.player);
 
   final Player player;
+  final theater = QuestTheater();
+  Future<void>? attaching;
   Future<void>? _disposeFuture;
 
   Future<void> dispose() {
@@ -41,6 +44,8 @@ final class _OwnedPlayer {
   }
 
   Future<void> _dispose() async {
+    // Keep the session ID until its native window has been released.
+    await attaching?.catchError((Object _) {});
     try {
       await player.dispose();
     } catch (error, stackTrace) {
@@ -52,6 +57,8 @@ final class _OwnedPlayer {
       try {
         await player.stop();
       } catch (_) {}
+    } finally {
+      await theater.release();
     }
   }
 }
@@ -389,7 +396,10 @@ abstract class _PlayerPlaybackController with Store {
       }
 
       String? videoRenderer;
-      if (Platform.isAndroid) {
+      if (QuestTheater.enabled) {
+        videoRenderer = 'gpu';
+        hardwareDecoder = 'mediacodec-copy';
+      } else if (Platform.isAndroid) {
         final String androidVideoRenderer =
             GStorage.getSetting(SettingsKeys.androidVideoRenderer);
 
@@ -426,6 +436,10 @@ abstract class _PlayerPlaybackController with Store {
           androidAttachSurfaceAfterVideoParameters: false,
         ),
       );
+      if (QuestTheater.enabled) {
+        candidate.attaching = candidate.theater.attach(player);
+        await candidate.attaching;
+      }
       player.setPlaylistMode(PlaylistMode.none);
       if (!isCurrentPlayer(player)) {
         return await _discardIfNotCurrent(candidate);
@@ -471,6 +485,9 @@ abstract class _PlayerPlaybackController with Store {
             start: Duration(seconds: offset), httpHeaders: httpHeaders),
         play: autoPlay,
       );
+      if (candidate.attaching != null && isCurrentPlayer(player)) {
+        await candidate.theater.waitForDisplay();
+      }
       if (!isCurrentPlayer(player)) {
         return await _discardIfNotCurrent(candidate);
       }

@@ -1,0 +1,6 @@
+<resources>
+    <item name="library_panel" type="id" />
+    <item name="side_panel" type="id" />
+    <item name="overlay_panel" type="id" />
+    <item name="guide_panel" type="id" />
+</resources>

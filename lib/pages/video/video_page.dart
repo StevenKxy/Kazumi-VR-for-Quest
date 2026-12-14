@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:kazumi/services/platform/quest_theater.dart';
 
 import 'package:canvas_danmaku/models/danmaku_content_item.dart';
 import 'package:flutter/material.dart';
@@ -14,6 +15,7 @@ import 'package:kazumi/bean/widget/loading_indicator.dart';
 import 'package:kazumi/bean/widget/media_error_widget.dart';
 import 'package:kazumi/modules/download/download_module.dart';
 import 'package:kazumi/navigation.dart';
+import 'package:kazumi/pages/info/info_page.dart';
 import 'package:kazumi/pages/download/download_controller.dart';
 import 'package:kazumi/pages/download/download_episode_sheet.dart';
 import 'package:kazumi/pages/history/history_controller.dart';
@@ -22,6 +24,7 @@ import 'package:kazumi/pages/player/player_controller.dart';
 import 'package:kazumi/pages/player/player_item.dart';
 import 'package:kazumi/pages/video/episode_selection_panel.dart';
 import 'package:kazumi/pages/video/player_content_tabs.dart';
+import 'package:kazumi/pages/video/quest_side_panel.dart';
 import 'package:kazumi/pages/video/video_controller.dart';
 import 'package:kazumi/pages/video/video_playback_args.dart';
 import 'package:kazumi/pages/video/video_page_layout.dart';
@@ -59,6 +62,9 @@ class _VideoPageState extends State<VideoPage>
   VideoPageController get videoPageController => widget.videoPageController;
   bool _didInitializePlayback = false;
   bool _isExiting = false;
+  static int _nextPlaybackPage = 0;
+  late final int _playbackPage = ++_nextPlaybackPage;
+  final _questPanels = GlobalKey<QuestPanelGroupState>();
   HistoryController get historyController => widget.historyController;
   DownloadController get downloadController => widget.downloadController;
   late bool playResume;
@@ -84,6 +90,10 @@ class _VideoPageState extends State<VideoPage>
   @override
   void initState() {
     super.initState();
+    if (QuestTheater.enabled) {
+      unawaited(QuestTheater.channel
+          .invokeMethod<void>('enterPlayback', _playbackPage));
+    }
     videoPageController.applyPlaybackArgs(widget.args);
     windowManager.addListener(this);
 
@@ -210,6 +220,10 @@ class _VideoPageState extends State<VideoPage>
 
   @override
   void dispose() {
+    if (QuestTheater.enabled) {
+      unawaited(QuestTheater.channel
+          .invokeMethod<void>('leavePlayback', _playbackPage));
+    }
     clearExternalNavigationMark(_route);
     try {
       windowManager.removeListener(this);
@@ -223,7 +237,7 @@ class _VideoPageState extends State<VideoPage>
     _pipModeListener();
     _desktopPipEntry?.remove();
     _desktopPipEntry = null;
-    if (!isDesktop()) {
+    if (!QuestTheater.enabled && !isDesktop()) {
       try {
         ScreenBrightnessPlatform.instance.resetApplicationScreenBrightness();
       } catch (_) {}
@@ -272,9 +286,28 @@ class _VideoPageState extends State<VideoPage>
     });
   }
 
-  void _toggleSidePanel() => _sidePanelKey.currentState?.toggle();
+  void _toggleSidePanel() {
+    if (!QuestTheater.enabled) {
+      _sidePanelKey.currentState?.toggle();
+      return;
+    }
+    _questPanels.currentState?.open(QuestPanelKind.episodes, (close) {
+      tabController.index = 0;
+      _revealCurrentEpisode();
+      return Observer(builder: (_) => _buildTabBody(onClose: close));
+    });
+  }
 
-  void _closeSidePanel() => _sidePanelKey.currentState?.close();
+  void _showInfo() {
+    _questPanels.currentState?.open(
+      QuestPanelKind.info,
+      (close) => InfoPage.playback(videoPageController.bangumiItem, close),
+    );
+  }
+
+  void _closeSidePanel() {
+    _sidePanelKey.currentState?.close();
+  }
 
   // Only desktop PiP participates in local navigation.
   void _syncDesktopPipHistory(bool isPip) {
@@ -323,7 +356,7 @@ class _VideoPageState extends State<VideoPage>
           isPip: isPip,
           child: Scaffold(
             body: VideoPageLayout(
-              fullscreen: videoPageController.isFullscreen,
+              fullscreen: QuestTheater.enabled || videoPageController.isFullscreen,
               isPip: isPip,
               playerBuilder: (context, layout) => ColoredBox(
                 color: Colors.black,
@@ -336,8 +369,8 @@ class _VideoPageState extends State<VideoPage>
                       : Observer(builder: (_) => _buildPlayerBody(layout)),
                 ),
               ),
-              tabs: _buildTabBody(),
-              sidePanel: VideoSidePanel(
+              tabs: QuestTheater.enabled ? const SizedBox.shrink() : _buildTabBody(),
+              sidePanel: QuestTheater.enabled ? null : VideoSidePanel(
                 key: _sidePanelKey,
                 fullscreen: videoPageController.isFullscreen,
                 disableAnimations: disableAnimations,
@@ -354,14 +387,15 @@ class _VideoPageState extends State<VideoPage>
 
   Widget _buildPlayerBody(VideoPlayerLayout layout) {
     final bool playerLoading = playerController.playback.loading;
+    final waiting = videoPageController.loading ||
+        playerLoading ||
+        videoPageController.errorMessage != null;
     return Stack(
       children: [
         Positioned.fill(
           child: Stack(
             children: [
-              if (videoPageController.loading ||
-                  playerLoading ||
-                  videoPageController.errorMessage != null)
+              if (waiting)
                 Container(
                   color: Colors.black,
                   child: Observer(builder: (context) {
@@ -416,9 +450,8 @@ class _VideoPageState extends State<VideoPage>
                   ),
                 ),
               ),
-              Stack(
-                children: [
-                  Positioned(
+              if (!QuestTheater.enabled || waiting)
+                Positioned(
                     top: 0,
                     left: 0,
                     right: 0,
@@ -444,7 +477,7 @@ class _VideoPageState extends State<VideoPage>
                                       videoPageController.selectedEpisode.road);
                             },
                           ),
-                          if (layout.hasSidePanel)
+                          if (layout.hasSidePanel || QuestTheater.enabled)
                             IconButton(
                               onPressed: _toggleSidePanel,
                               icon: const Icon(
@@ -463,21 +496,21 @@ class _VideoPageState extends State<VideoPage>
                         ],
                       ),
                     ),
-                  ),
-                ],
-              ),
+                ),
             ],
           ),
         ),
         Positioned.fill(
-          child: playerLoading
+          child: playerLoading || (QuestTheater.enabled && waiting)
               ? const SizedBox.shrink()
               : PlayerItem(
                   fillsWindow: layout.fillsWindow,
                   playerController: playerController,
                   videoPageController: videoPageController,
-                  onToggleSidePanel:
-                      layout.hasSidePanel ? _toggleSidePanel : null,
+                  onShowInfo: QuestTheater.enabled ? _showInfo : null,
+                  onToggleSidePanel: (QuestTheater.enabled || layout.hasSidePanel)
+                      ? _toggleSidePanel
+                      : null,
                   changeEpisode: changeEpisode,
                   onBackPressed: _onBackPressed,
                   keyboardFocus: keyboardFocus,
@@ -485,6 +518,7 @@ class _VideoPageState extends State<VideoPage>
                   pauseForTimedShutdown: pauseForTimedShutdown,
                 ),
         ),
+        if (QuestTheater.enabled) QuestPanelGroup(key: _questPanels),
       ],
     );
   }
@@ -526,11 +560,11 @@ class _VideoPageState extends State<VideoPage>
                 road == videoPageController.selectedEpisode.road) {
               return;
             }
-            _closeSidePanel();
+            if (!QuestTheater.enabled) _closeSidePanel();
             changeEpisode(episode, currentRoad: road);
           },
           onDownload: (road) => showAdaptiveBottomSheet<void>(
-            context: context,
+            context: _episodePanelKey.currentContext ?? context,
             builder: (context) => DownloadEpisodeSheet(
               road: road,
               videoPageController: videoPageController,
@@ -541,7 +575,15 @@ class _VideoPageState extends State<VideoPage>
 
   Widget _buildTabBody({VoidCallback? onClose}) {
     final colors = Theme.of(context).colorScheme;
-    final int episodeNum = videoPageController.commentsEpisode;
+    final children = [
+      episodePanel,
+      EpisodeCommentsSheet(
+        independent: QuestTheater.enabled,
+        episode: videoPageController.commentsEpisode,
+        selection: videoPageController.selectedEpisode,
+        videoPageController: videoPageController,
+      ),
+    ];
 
     Widget body = ColoredBox(
       color: colors.surface,
@@ -554,17 +596,9 @@ class _VideoPageState extends State<VideoPage>
             onClose: onClose,
           ),
           Expanded(
-            child: TabBarView(
-              controller: tabController,
-              children: [
-                episodePanel,
-                EpisodeCommentsSheet(
-                  episode: episodeNum,
-                  selection: videoPageController.selectedEpisode,
-                  videoPageController: videoPageController,
-                ),
-              ],
-            ),
+            child: QuestTheater.enabled
+                ? QuestEpisodePages(controller: tabController, children: children)
+                : TabBarView(controller: tabController, children: children),
           ),
         ],
       ),

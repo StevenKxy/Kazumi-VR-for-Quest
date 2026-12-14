@@ -57,7 +57,11 @@ class BangumiClient {
   }) async {
     final uri = Uri.parse(url);
     final route = _route(uri, requiresAuth);
-    try {
+    final unsignedPublicRequest = route == BangumiAcceleration.mirror &&
+        _isProtectedMirrorPath(method, uri.path) &&
+        bangumiMirrorCredentials.values.any((value) => value.isEmpty);
+
+    Future<dynamic> send(BangumiAcceleration route) async {
       final response = await DioFactory.bangumiDio.request(
         route == BangumiAcceleration.mirror
             ? ApiEndpoints.bangumiMirrorDomain +
@@ -68,6 +72,9 @@ class BangumiClient {
         queryParameters: queryParameters,
         options: Options(
           method: method,
+          connectTimeout: unsignedPublicRequest && route == BangumiAcceleration.direct
+              ? const Duration(seconds: 5)
+              : null,
           headers: _headers(
             route: route,
             requiresAuth: requiresAuth,
@@ -81,6 +88,21 @@ class BangumiClient {
         cancelToken: cancelToken,
       );
       return response.data;
+    }
+
+    try {
+      if (!unsignedPublicRequest) return await send(route);
+      // These endpoints are read-only even though search uses POST.
+      try {
+        return await send(BangumiAcceleration.direct);
+      } on DioException catch (e) {
+        if (e.response != null ||
+            CancelToken.isCancel(e) ||
+            cancelToken?.isCancelled == true) {
+          rethrow;
+        }
+        return await send(BangumiAcceleration.ech);
+      }
     } on DioException catch (e) {
       throw await NetworkErrorMapper.mapException(e);
     }
@@ -91,7 +113,8 @@ class BangumiClient {
     if (!ApiEndpoints.bangumiPublicApiHosts.contains(uri.host)) {
       return BangumiAcceleration.direct;
     }
-    return requiresAuth ? BangumiAcceleration.ech : BangumiAcceleration.current;
+    if (requiresAuth) return BangumiAcceleration.ech;
+    return BangumiAcceleration.current;
   }
 
   Map<String, dynamic> _headers({

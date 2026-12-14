@@ -1,10 +1,12 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:kazumi/bean/dialog/material_bottom_sheet.dart';
 import 'package:kazumi/bean/widget/connected_button_group.dart';
 import 'package:kazumi/bean/widget/content_section.dart';
 import 'package:kazumi/bean/widget/state_presentation.dart';
 import 'package:kazumi/pages/player/controller/player_super_resolution.dart';
+import 'package:kazumi/services/platform/quest_theater.dart';
 import 'package:kazumi/utils/constants.dart';
 
 typedef SuperResolutionSelection = (SuperResolutionMode, SuperResolutionShader);
@@ -12,10 +14,12 @@ typedef SuperResolutionSelection = (SuperResolutionMode, SuperResolutionShader);
 class SuperResolutionDialog extends StatefulWidget {
   const SuperResolutionDialog({
     super.key,
+    this.onFinish,
     required this.mode,
     required this.shader,
   });
 
+  final ValueChanged<SuperResolutionSelection?>? onFinish;
   final SuperResolutionMode mode;
   final SuperResolutionShader shader;
 
@@ -27,6 +31,15 @@ class _SuperResolutionDialogState extends State<SuperResolutionDialog> {
   late SuperResolutionMode _mode = widget.mode;
   late SuperResolutionShader _shader = widget.shader;
 
+  void _finish(SuperResolutionSelection? selection) {
+    final callback = widget.onFinish;
+    if (callback != null) {
+      callback(selection);
+    } else {
+      Navigator.of(context).pop(selection);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -34,7 +47,8 @@ class _SuperResolutionDialogState extends State<SuperResolutionDialog> {
     final buttonStyle = StateActionButton.styleOf(context);
     final size = MediaQuery.sizeOf(context);
     final compact = size.height < LayoutBreakpoint.compact['height']!;
-    final sideBySide = compact &&
+    final sideBySide =
+        compact &&
         size.width >= LayoutBreakpoint.compact['width']! &&
         SuperResolutionShader.selectable;
 
@@ -60,8 +74,10 @@ class _SuperResolutionDialogState extends State<SuperResolutionDialog> {
           onSelected: (mode) => setState(() => _mode = mode),
         ),
         _SelectionWarning(
-          visible: _mode == SuperResolutionMode.quality,
-          message: '图形性能不足时可能卡顿',
+          visible: QuestTheater.enabled || _mode == SuperResolutionMode.quality,
+          message: QuestTheater.enabled
+              ? questSuperResolutionHint
+              : '图形性能不足时可能卡顿',
         ),
       ],
     );
@@ -94,9 +110,75 @@ class _SuperResolutionDialogState extends State<SuperResolutionDialog> {
       ],
     );
 
+    final groups = sideBySide
+        ? Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 24,
+            children: [
+              Expanded(child: modeGroup),
+              Expanded(child: shaderGroup),
+            ],
+          )
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              modeGroup,
+              if (SuperResolutionShader.selectable) ...[
+                const SizedBox(height: 20),
+                shaderGroup,
+              ],
+            ],
+          );
+    final actions = [
+      TextButton(
+        style: buttonStyle,
+        onPressed: () => _finish(null),
+        child: const Text('取消'),
+      ),
+      FilledButton(
+        style: buttonStyle,
+        onPressed: () => _finish((_mode, _shader)),
+        child: const Text('应用'),
+      ),
+    ];
+
+    if (widget.onFinish != null) {
+      return Material(
+        color: colors.surfaceContainerHigh,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(height: 12),
+            MaterialBottomSheetHeader(
+              title: '超分辨率',
+              onClose: () => _finish(null),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: groups,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 8,
+                children: actions,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return AlertDialog(
-      constraints:
-          BoxConstraints(minWidth: 280, maxWidth: sideBySide ? 560 : 440),
+      constraints: BoxConstraints(
+        minWidth: 280,
+        maxWidth: sideBySide ? 560 : 440,
+      ),
       insetPadding: const EdgeInsets.all(24),
       backgroundColor: colors.surfaceContainerHigh,
       surfaceTintColor: Colors.transparent,
@@ -122,51 +204,19 @@ class _SuperResolutionDialogState extends State<SuperResolutionDialog> {
               ),
             ),
       titlePadding: EdgeInsets.fromLTRB(24, compact ? 24 : 16, 24, 0),
-      title:
-          Text('超分辨率', textAlign: compact ? TextAlign.start : TextAlign.center),
+      title: Text(
+        '超分辨率',
+        textAlign: compact ? TextAlign.start : TextAlign.center,
+      ),
       titleTextStyle: theme.textTheme.headlineSmall?.copyWith(
         color: colors.onSurface,
         fontWeight: FontWeight.w600,
       ),
       contentPadding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
-      content: SizedBox(
-        width: sideBySide ? 512 : 392,
-        child: sideBySide
-            ? Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 24,
-                children: [
-                  Expanded(child: modeGroup),
-                  Expanded(child: shaderGroup),
-                ],
-              )
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  modeGroup,
-                  if (SuperResolutionShader.selectable) ...[
-                    const SizedBox(height: 20),
-                    shaderGroup,
-                  ],
-                ],
-              ),
-      ),
+      content: SizedBox(width: sideBySide ? 512 : 392, child: groups),
       actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
       actionsOverflowButtonSpacing: 8,
-      actions: [
-        TextButton(
-          style: buttonStyle,
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          style: buttonStyle,
-          onPressed: () => Navigator.of(context)
-              .pop<SuperResolutionSelection>((_mode, _shader)),
-          child: const Text('应用'),
-        ),
-      ],
+      actions: actions,
     );
   }
 }

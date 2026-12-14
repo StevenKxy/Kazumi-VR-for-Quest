@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:dio/dio.dart' show CancelToken;
+import 'package:kazumi/services/platform/quest_theater.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:kazumi/modules/roads/road_module.dart';
 import 'package:kazumi/pages/video/video_playback_args.dart';
@@ -16,7 +18,6 @@ import 'package:mobx/mobx.dart';
 import 'package:kazumi/services/logging/logger.dart';
 import 'package:kazumi/modules/bangumi/episode_item.dart';
 import 'package:kazumi/modules/comments/comment_item.dart';
-import 'package:kazumi/modules/comments/comment_response.dart';
 import 'package:kazumi/request/apis/bangumi_api.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/utils/episode_url.dart';
@@ -29,6 +30,36 @@ import 'package:kazumi/pages/video/video_fullscreen_controller.dart';
 part 'video_controller.g.dart';
 
 class VideoPageController = _VideoPageController with _$VideoPageController;
+
+Future<(EpisodeInfo, List<EpisodeCommentItem>)?> fetchEpisodeComments(
+  int id,
+  int episode, {
+  required bool Function() isCurrent,
+  CancelToken? cancelToken,
+}) async {
+  try {
+    final info = await BangumiApi.getBangumiEpisodeByID(
+      id, episode, cancelToken: cancelToken,
+    );
+    if (!isCurrent()) return null;
+    final response = await BangumiApi.getBangumiCommentsByEpisodeID(
+      info.id, cancelToken: cancelToken,
+    );
+    if (!isCurrent()) return null;
+    return (info, response.commentList);
+  } catch (_) {
+    if (!isCurrent()) return null;
+    rethrow;
+  }
+}
+
+void sortEpisodeComments(List<EpisodeCommentItem> comments, bool ascending) {
+  comments.sort(
+    (a, b) => ascending
+        ? a.comment.createdAt.compareTo(b.comment.createdAt)
+        : b.comment.createdAt.compareTo(a.comment.createdAt),
+  );
+}
 
 class VideoEpisodeSelection {
   const VideoEpisodeSelection({
@@ -534,6 +565,9 @@ abstract class _VideoPageController with Store implements Disposable {
       playingEpisode = selection;
       unawaited(_loadPlaybackDanmaku(playerController, params, session));
     } else if (session.isActive) {
+      if (QuestTheater.enabled) {
+        _failLoading(playerController.initializationError ?? '视频初始化失败，请刷新重试');
+      }
       _playbackSessions.cancel();
     }
   }
@@ -553,11 +587,9 @@ abstract class _VideoPageController with Store implements Disposable {
       );
       if (session.isActive && danmakuSession.isActive) {
         if (result.hasDanmakus) {
-          final bool enableDanmaku =
-              GStorage.getSetting(SettingsKeys.danmakuEnabledByDefault);
           playerController.danmaku.applyDanmakuLoad(
             result,
-            enableDanmaku: enableDanmaku,
+            enableDanmaku: playerController.danmaku.enabledByDefault,
           );
         } else {
           playerController.danmaku.applyUnavailableDanmakuLoad(result);
@@ -655,6 +687,9 @@ abstract class _VideoPageController with Store implements Disposable {
         );
         unawaited(_loadPlaybackDanmaku(playerController, params, session));
       } else if (session.isActive) {
+        if (QuestTheater.enabled) {
+          _failLoading(playerController.initializationError ?? '视频初始化失败，请刷新重试');
+        }
         _playbackSessions.cancel();
       }
     } on VideoSourceTimeoutException {
@@ -680,39 +715,14 @@ abstract class _VideoPageController with Store implements Disposable {
 
   Future<bool> queryBangumiEpisodeCommentsByID(int id, int episode) async {
     final session = _commentSessions.begin();
-    final EpisodeInfo latestEpisodeInfo;
-    try {
-      latestEpisodeInfo = await BangumiApi.getBangumiEpisodeByID(id, episode);
-    } catch (_) {
-      if (session.isStale) {
-        return false;
-      }
-      rethrow;
-    }
-    if (session.isStale) {
-      return false;
-    }
-    final EpisodeCommentResponse value;
-    try {
-      value =
-          await BangumiApi.getBangumiCommentsByEpisodeID(latestEpisodeInfo.id);
-    } catch (_) {
-      if (session.isStale) {
-        return false;
-      }
-      rethrow;
-    }
-    if (session.isStale) {
-      return false;
-    }
-    final commentsList = value.commentList;
-    if (!isCommentsAscending) {
-      commentsList
-          .sort((a, b) => b.comment.createdAt.compareTo(a.comment.createdAt));
-    } else {
-      commentsList
-          .sort((a, b) => a.comment.createdAt.compareTo(b.comment.createdAt));
-    }
+    final result = await fetchEpisodeComments(
+      id,
+      episode,
+      isCurrent: () => session.isActive,
+    );
+    if (session.isStale || result == null) return false;
+    final (latestEpisodeInfo, commentsList) = result;
+    sortEpisodeComments(commentsList, isCommentsAscending);
     _applyEpisodeComments(episode, latestEpisodeInfo, commentsList);
     KazumiLogger().i(
         'VideoPageController: loaded comments list length ${episodeCommentsList.length}');
@@ -733,11 +743,7 @@ abstract class _VideoPageController with Store implements Disposable {
   @action
   void toggleSortOrder() {
     isCommentsAscending = !isCommentsAscending;
-    episodeCommentsList.sort(
-      (a, b) => isCommentsAscending
-          ? a.comment.createdAt.compareTo(b.comment.createdAt)
-          : b.comment.createdAt.compareTo(a.comment.createdAt),
-    );
+    sortEpisodeComments(episodeCommentsList, isCommentsAscending);
   }
 
   /// Called by Modular when the '/video' route scope is disposed.

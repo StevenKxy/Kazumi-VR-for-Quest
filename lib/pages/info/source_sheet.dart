@@ -33,7 +33,15 @@ part 'source_captcha_flow.dart';
 part 'source_sheet_view.dart';
 
 class SourceSheet extends StatefulWidget {
-  const SourceSheet({super.key, required this.infoController});
+  const SourceSheet({
+    super.key,
+    required this.infoController,
+    this.onClose,
+    this.onPlay,
+  });
+
+  final VoidCallback? onClose;
+  final ValueChanged<OnlineVideoPlaybackArgs>? onPlay;
 
   final InfoController infoController;
 
@@ -131,16 +139,21 @@ class _SourceSheetState extends State<SourceSheet> with KazumiDialogOwner {
             plugin.queryChapterRoads(searchItem.src, cancelToken: cancelToken),
       );
       if (roads.isEmpty) throw ChapterErrorException(plugin.name);
-      task.withContext((context) => context.pushNamed(
-            '/video/',
-            arguments: OnlineVideoPlaybackArgs(
-              bangumiItem: widget.infoController.bangumiItem,
-              plugin: plugin,
-              title: searchItem.name,
-              src: searchItem.src,
-              roads: roads,
-            ),
-          ));
+      final args = OnlineVideoPlaybackArgs(
+        bangumiItem: widget.infoController.bangumiItem,
+        plugin: plugin,
+        title: searchItem.name,
+        src: searchItem.src,
+        roads: roads,
+      );
+      task.withContext((context) {
+        final onPlay = widget.onPlay;
+        if (onPlay != null) {
+          onPlay(args);
+        } else {
+          context.pushNamed('/video/', arguments: args);
+        }
+      });
     }, onError: (error, stackTrace) {
       KazumiLogger().w('SourceSheet: failed to query playlist', error: error);
       KazumiDialog.showToast(message: '未能获取播放列表，请重试或选择其他结果');
@@ -212,7 +225,7 @@ class _SourceSheetState extends State<SourceSheet> with KazumiDialogOwner {
                 _captchaFlow.start(_pluginFor(name), _keywordFor(name)),
             onOpenBrowser: _openInBrowser,
             onPlay: _openSearchItem,
-            onClose: () => Navigator.of(context).pop(),
+            onClose: widget.onClose ?? () => Navigator.of(context).pop(),
           );
         },
       );

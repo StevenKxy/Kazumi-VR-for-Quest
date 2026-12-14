@@ -9,6 +9,8 @@ import 'package:kazumi/bean/widget/content_section.dart';
 import 'package:kazumi/pages/settings/danmaku/danmaku_ch_convert_tile.dart';
 import 'package:kazumi/pages/settings/danmaku/danmaku_shield_settings_sheet.dart';
 import 'package:kazumi/pages/settings/danmaku/danmaku_time_offset_sheet.dart';
+import 'package:kazumi/pages/settings/danmaku/quest_danmaku_tile.dart';
+import 'package:kazumi/services/platform/quest_theater.dart';
 import 'package:kazumi/services/storage/storage.dart';
 
 enum _DanmakuSettingsDestination {
@@ -26,7 +28,7 @@ Future<void> showDanmakuSettingsSheet({
       await showAdaptiveBottomSheet<_DanmakuSettingsDestination>(
     context: context,
     builder: (context) {
-      return _DanmakuSettingsSheet(
+      return DanmakuSettingsSheet(
         danmakuController: danmakuController,
         onUpdateDanmakuSpeed: onUpdateDanmakuSpeed,
       );
@@ -45,20 +47,26 @@ Future<void> showDanmakuSettingsSheet({
   );
 }
 
-class _DanmakuSettingsSheet extends StatefulWidget {
+class DanmakuSettingsSheet extends StatefulWidget {
   final DanmakuController danmakuController;
   final VoidCallback onUpdateDanmakuSpeed;
 
-  const _DanmakuSettingsSheet({
+  final VoidCallback? onClose;
+  final VoidCallback? onTimelineOffsetChanged;
+
+  const DanmakuSettingsSheet({
+    super.key,
+    this.onClose,
+    this.onTimelineOffsetChanged,
     required this.danmakuController,
     required this.onUpdateDanmakuSpeed,
   });
 
   @override
-  State<_DanmakuSettingsSheet> createState() => _DanmakuSettingsSheetState();
+  State<DanmakuSettingsSheet> createState() => _DanmakuSettingsSheetState();
 }
 
-class _DanmakuSettingsSheetState extends State<_DanmakuSettingsSheet> {
+class _DanmakuSettingsSheetState extends State<DanmakuSettingsSheet> {
   // The slider uses stored duration, before playback speed scales it.
   late double _duration;
 
@@ -68,6 +76,22 @@ class _DanmakuSettingsSheetState extends State<_DanmakuSettingsSheet> {
   void initState() {
     super.initState();
     _duration = GStorage.getSetting(SettingsKeys.danmakuDuration);
+  }
+
+  void _open(_DanmakuSettingsDestination destination) {
+    final navigator = Navigator.of(context);
+    if (widget.onClose == null) {
+      navigator.pop(destination);
+      return;
+    }
+    navigator.push(MaterialPageRoute<void>(
+      builder: (_) => switch (destination) {
+        _DanmakuSettingsDestination.shield => const DanmakuShieldSettingsSheet(),
+        _DanmakuSettingsDestination.timeOffset => DanmakuTimeOffsetSheet(
+          onTimelineOffsetChanged: widget.onTimelineOffsetChanged,
+        ),
+      },
+    ));
   }
 
   void _applyOption(DanmakuOption option) {
@@ -82,7 +106,7 @@ class _DanmakuSettingsSheetState extends State<_DanmakuSettingsSheet> {
         children: [
           MaterialBottomSheetHeader(
             title: '弹幕设置',
-            onClose: () => Navigator.of(context).pop(),
+            onClose: widget.onClose ?? () => Navigator.of(context).pop(),
           ),
           const ConnectedTabs(
               padding: materialBottomSheetTabsPadding, labels: ['外观', '播放']),
@@ -93,6 +117,7 @@ class _DanmakuSettingsSheetState extends State<_DanmakuSettingsSheet> {
               padding: materialBottomSheetContentPadding,
               children: [
                 ContentSection.group(title: '显示效果', children: [
+                  if (QuestTheater.enabled) const QuestDanmakuTile(),
                   SettingsSliderTile(
                     title: Text('字体大小'),
                     value: _option.fontSize,
@@ -213,15 +238,13 @@ class _DanmakuSettingsSheetState extends State<_DanmakuSettingsSheet> {
                       normalizeDanmakuTimeOffset(GStorage.getSetting<double>(
                           SettingsKeys.danmakuTimeOffset)),
                     )),
-                    onPressed: (context) => Navigator.of(context)
-                        .pop(_DanmakuSettingsDestination.timeOffset),
+                    onPressed: (_) => _open(_DanmakuSettingsDestination.timeOffset),
                   ),
                   SettingsTile(
                     leading: Icons.filter_alt_outlined,
                     title: const Text('屏蔽规则'),
                     description: const Text('关键词与正则表达式'),
-                    onPressed: (context) => Navigator.of(context)
-                        .pop(_DanmakuSettingsDestination.shield),
+                    onPressed: (_) => _open(_DanmakuSettingsDestination.shield),
                   ),
                 ]),
               ],

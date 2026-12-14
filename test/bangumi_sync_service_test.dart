@@ -13,6 +13,7 @@ import 'package:kazumi/request/core/dio_factory.dart';
 import 'package:kazumi/request/core/network_exception.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/services/sync/bangumi_sync_service.dart';
+import 'package:kazumi/utils/bangumi_mirror_credentials.dart';
 import 'package:logger/logger.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 
@@ -102,6 +103,51 @@ void main() {
       );
     }
   });
+
+  test('unsigned builds use official search and comment endpoints', () async {
+    await GStorage.putSetting(SettingsKeys.enableBangumiProxy, true);
+    const search = 'https://api.bgm.tv/v0/search/subjects?limit=20&offset=0';
+    const comments = [
+      'https://next.bgm.tv/p1/subjects/1/comments?limit=20&offset=0',
+      'https://next.bgm.tv/p1/episodes/2/comments',
+      'https://next.bgm.tv/p1/characters/3/comments',
+    ];
+    await BangumiClient.instance.post(search, data: {'keyword': '夏目'});
+    for (final url in comments) {
+      await BangumiClient.instance.get(url);
+    }
+    expect(adapter.requests.map((request) => request.uri.toString()),
+        [search, ...comments]);
+    for (final request in adapter.requests) {
+      expect(request.headers.containsKey('Authorization'), isFalse);
+      expect(request.headers.containsKey('X-Signature'), isFalse);
+    }
+  }, skip: bangumiMirrorCredentials.values.every((value) => value.isNotEmpty));
+
+  test('unsigned search retries connection timeouts once using ECH', () async {
+    await GStorage.putSetting(SettingsKeys.enableBangumiProxy, true);
+    adapter.respond = (request) async {
+      if (adapter.requests.length == 1) {
+        throw DioException(
+          requestOptions: request,
+          type: DioExceptionType.connectionTimeout,
+        );
+      }
+      return _json({});
+    };
+    await BangumiClient.instance.post(
+      'https://api.bgm.tv/v0/search/subjects?limit=20&offset=0',
+      data: {'keyword': '夏目'},
+    );
+    expect(adapter.requests, hasLength(2));
+    final first = adapter.requests.first;
+    final retry = adapter.requests.last;
+    expect(first.extra['ech'], isNull);
+    expect(retry.extra['ech'], isTrue);
+    expect(retry.uri, first.uri);
+    expect(retry.data, first.data);
+    expect(retry.headers.containsKey('Authorization'), isFalse);
+  }, skip: bangumiMirrorCredentials.values.every((value) => value.isNotEmpty));
 
   test('failed draft validation preserves credentials and connected account',
       () async {

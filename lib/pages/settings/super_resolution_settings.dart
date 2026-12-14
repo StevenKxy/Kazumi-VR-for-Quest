@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:kazumi/bean/settings/settings_detail_scaffold.dart';
 import 'package:kazumi/pages/player/controller/player_super_resolution.dart';
+import 'package:kazumi/services/platform/quest_theater.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/bean/settings/settings_list.dart';
 
@@ -39,7 +40,9 @@ class _SuperResolutionSettingsState extends State<SuperResolutionSettings> {
         sections: [
           SettingsRadioSection<SuperResolutionMode>(
             title: Text('档位'),
-            bottomInfo: SuperResolutionShader.selectable ? null : hint,
+            bottomInfo: QuestTheater.enabled
+                ? const Text(questSuperResolutionHint)
+                : SuperResolutionShader.selectable ? null : hint,
             groupValue: superResolutionMode,
             onChanged: (SuperResolutionMode? value) {
               if (value == null) return;

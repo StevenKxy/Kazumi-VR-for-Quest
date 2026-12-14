@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:kazumi/services/platform/quest_theater.dart';
 
 import 'package:canvas_danmaku/models/danmaku_content_item.dart';
 import 'package:flutter/gestures.dart';
@@ -49,6 +50,8 @@ class PlayerItemPanel extends StatefulWidget {
     required this.showSuperResolutionDialog,
     required this.panelVisibilityController,
     this.onToggleSidePanel,
+    this.onShowInfo,
+    this.onShowDanmakuSettings,
     required this.keyboardFocus,
     required this.acquirePlayerPanelHold,
     required this.onMenuVisibilityChanged,
@@ -67,6 +70,8 @@ class PlayerItemPanel extends StatefulWidget {
   final Future<void> Function(double) setPlaybackSpeed;
   final VoidCallback showDanmakuSwitch;
   final VoidCallback? onToggleSidePanel;
+  final VoidCallback? onShowInfo;
+  final VoidCallback? onShowDanmakuSettings;
   final VoidCallback handleFullscreen;
   final Future<void> Function() enterAndroidPictureInPicture;
   final VoidCallback handleScreenShot;
@@ -100,6 +105,7 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
   final TextEditingController textController = TextEditingController();
   final FocusNode textFieldFocus = FocusNode();
   int? _danmakuPauseTick;
+  KazumiDialogHandle<bool>? _recenterDialog;
 
   /// Whether this editor currently owns a pause. The sleep timer bumps
   /// [TimedShutdownService.expiryTicks] when it actually expires, which revokes
@@ -118,10 +124,26 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
 
   @override
   void dispose() {
+    _recenterDialog?.dismiss();
     textFieldFocus.removeListener(_onDanmakuEditFocusChanged);
     textController.dispose();
     textFieldFocus.dispose();
     super.dispose();
+  }
+
+  Future<void> _recenter() async {
+    if (_recenterDialog != null) return;
+    final dialog = _recenterDialog = KazumiDialogHandle<bool>();
+    try {
+      final confirmed = await KazumiDialog.show<bool>(
+        context: context,
+        handle: dialog,
+        builder: (_) => const QuestRecenterDialog(),
+      );
+      if (confirmed == true && mounted) await QuestTheater.panel('center');
+    } finally {
+      _recenterDialog = null;
+    }
   }
 
   Future<void> _submitDanmakuText(String message) async {
@@ -648,7 +670,7 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
       );
 
   Widget get _danmakuSettingsButton => IconButton(
-        onPressed: _showDanmakuSettings,
+        onPressed: widget.onShowDanmakuSettings ?? _showDanmakuSettings,
         color: Colors.white,
         icon: _cachedDanmakuSettingsIcon,
         tooltip: '弹幕设置',
@@ -674,7 +696,7 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
       );
 
   Widget get _danmakuSettingsMenuItem => KazumiMenuItem(
-        onPressed: _showDanmakuSettings,
+        onPressed: widget.onShowDanmakuSettings ?? _showDanmakuSettings,
         label: '弹幕设置',
       );
 
@@ -709,7 +731,7 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
         ),
         _menuButton(
           child: const Icon(Icons.aspect_ratio_rounded, color: Colors.white),
-          tooltip: '视频比例',
+          tooltip: QuestTheater.enabled ? '画面填充' : '视频比例',
           items: _aspectRatioItems,
         ),
         if (widget.onToggleSidePanel != null)
@@ -781,6 +803,7 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
       );
 
   Widget _buildFullscreenButton(bool compact) {
+    if (QuestTheater.enabled) return const SizedBox.shrink();
     if (videoPageController.isPip) {
       return compact ? const Text('    ') : const SizedBox.shrink();
     }
@@ -822,7 +845,39 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
                 onPressed: widget.onBackPressed,
               ),
               Expanded(
-                child: dtb.DragToMoveArea(
+                child: widget.onShowInfo != null
+                    ? Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed: widget.onShowInfo,
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(0, 32),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            foregroundColor: Colors.white,
+                            textStyle: const TextStyle(fontSize: 13),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          icon: const Icon(Icons.info_outline_rounded, size: 16),
+                          label: Row(mainAxisSize: MainAxisSize.min, children: [
+                            Flexible(
+                              flex: 3,
+                              child: Text(
+                                videoPageController.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            Flexible(
+                              child: Text(
+                                ' [${videoPageController.resolveEpisode(videoPageController.selectedEpisode)?.displayTitle ?? videoPageController.selectedEpisode.episode}]',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ]),
+                        ),
+                      )
+                    : dtb.DragToMoveArea(
                   child: compact
                       ? const SizedBox(height: 40)
                       : Text(
@@ -847,7 +902,7 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
                 ),
               if ((isDesktop() &&
                       (compact || !videoPageController.isFullscreen)) ||
-                  Platform.isAndroid)
+                  (Platform.isAndroid && !QuestTheater.enabled))
                 IconButton(
                   onPressed: () async {
                     if (isDesktop()) {
@@ -892,7 +947,12 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
                   if (compact) ...[
                     SubmenuButton(
                         menuChildren: _aspectRatioItems,
-                        child: const Text('视频比例')),
+                        child: Text(QuestTheater.enabled ? '画面填充' : '视频比例')),
+                    if (QuestTheater.enabled && widget.onToggleSidePanel != null)
+                      KazumiMenuItem(
+                        onPressed: widget.onToggleSidePanel!,
+                        label: '选集与评论',
+                      ),
                     SubmenuButton(
                         menuChildren: _speedItems, child: const Text('倍速')),
                     KazumiMenuItem(
@@ -901,44 +961,69 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
                     ),
                     _syncPlayMenuItem,
                   ],
-                  KazumiMenuItem(
-                    onPressed: widget.showDanmakuSwitch,
-                    label: '弹幕切换',
-                  ),
+                  if (!QuestTheater.enabled)
+                    KazumiMenuItem(
+                      onPressed: widget.showDanmakuSwitch,
+                      label: '弹幕切换',
+                    ),
+                  if (QuestTheater.enabled)
+                    SubmenuButton(
+                      menuChildren: [
+                        KazumiMenuItem(
+                          label: '视线回正',
+                          onPressed: _recenter,
+                        ),
+                        for (final entry in const {
+                          'pass': '彩色透视',
+                          'dark': '暗场',
+                        }.entries)
+                          KazumiMenuItem(
+                            label: entry.value,
+                            onPressed: () => QuestTheater.panel(entry.key),
+                          ),
+                        KazumiMenuItem(
+                          label: '选择 360° 全景图',
+                          onPressed: QuestTheater.pickPanorama,
+                        ),
+                      ],
+                      child: const Text('空间设置'),
+                    ),
                   if (compact) _danmakuSettingsMenuItem,
                   KazumiMenuItem(
                     onPressed: widget.showVideoInfo,
                     label: '视频详情',
                   ),
-                  KazumiMenuItem(
-                    onPressed: () {
-                      // Renderers fetch the URL themselves: they cannot reach
-                      // a file on this device or send the rule's Referer.
-                      if (playerController.isLocalPlayback) {
-                        KazumiDialog.showToast(message: '暂不支持离线视频');
-                        return;
-                      }
-                      if (playerController.referer.isNotEmpty) {
-                        KazumiDialog.showToast(message: '暂不支持该规则');
-                        return;
-                      }
-                      final needRestart = playerController.playback.playing;
-                      playerController.pause();
-                      RemotePlay()
-                          .castVideo(playerController.videoUrl,
-                              title: playerController.mediaTitle)
-                          .whenComplete(() {
-                        if (mounted && needRestart) {
-                          playerController.play();
+                  if (!QuestTheater.enabled) ...[
+                    KazumiMenuItem(
+                      onPressed: () {
+                        // Renderers fetch the URL themselves: they cannot reach
+                        // a file on this device or send the rule's Referer.
+                        if (playerController.isLocalPlayback) {
+                          KazumiDialog.showToast(message: '暂不支持离线视频');
+                          return;
                         }
-                      });
-                    },
-                    label: '远程投屏',
-                  ),
-                  KazumiMenuItem(
-                    onPressed: playerController.launchExternalPlayer,
-                    label: '外部播放',
-                  ),
+                        if (playerController.referer.isNotEmpty) {
+                          KazumiDialog.showToast(message: '暂不支持该规则');
+                          return;
+                        }
+                        final needRestart = playerController.playback.playing;
+                        playerController.pause();
+                        RemotePlay()
+                            .castVideo(playerController.videoUrl,
+                                title: playerController.mediaTitle)
+                            .whenComplete(() {
+                          if (mounted && needRestart) {
+                            playerController.play();
+                          }
+                        });
+                      },
+                      label: '远程投屏',
+                    ),
+                    KazumiMenuItem(
+                      onPressed: playerController.launchExternalPlayer,
+                      label: '外部播放',
+                    ),
+                  ],
                   SubmenuButton(
                     menuChildren: [
                       KazumiMenuItem(
@@ -1028,4 +1113,48 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
       ),
     );
   }
+}
+
+class QuestRecenterDialog extends StatefulWidget {
+  const QuestRecenterDialog({super.key});
+
+  @override
+  State<QuestRecenterDialog> createState() => _QuestRecenterDialogState();
+}
+
+class _QuestRecenterDialogState extends State<QuestRecenterDialog> {
+  int _remaining = 2;
+  late final Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (timer.tick >= 2) {
+        timer.cancel();
+        final current = ModalRoute.isCurrentOf(context) == true;
+        KazumiDialog.dismiss(context: context, popWith: current);
+      } else {
+        setState(() => _remaining = 1);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('视线回正'),
+        content: Text('请看向正前方，$_remaining 秒后将屏幕移至视线前方 2.4 米。'),
+        actions: [
+          TextButton(
+            onPressed: () => KazumiDialog.dismiss(context: context),
+            child: const Text('取消'),
+          ),
+        ],
+      );
 }

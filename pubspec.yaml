@@ -156,6 +156,7 @@ msix_config:
 flutter:
   uses-material-design: true
   assets:
+    - assets/quest_danmaku.json
     - assets/images/
     - assets/shaders/
     - assets/images/logo/

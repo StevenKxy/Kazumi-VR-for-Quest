@@ -6,12 +6,14 @@ import 'package:kazumi/pages/route_error_page.dart';
 import 'package:kazumi/pages/video/video_controller.dart';
 import 'package:kazumi/pages/video/video_page.dart';
 import 'package:kazumi/pages/video/video_playback_args.dart';
+import 'package:kazumi/services/platform/quest_theater.dart';
 
 final videoModule = createModule(
   path: '/video',
   register: (c) {
     c.route(
       '/',
+      transition: QuestTheater.enabled ? TransitionType.none : null,
       provide: (s) => s
         ..add<VideoPageController>(VideoPageController.new)
         ..add<PlayerController>(PlayerController.new),

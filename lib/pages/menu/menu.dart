@@ -1,3 +1,4 @@
+import 'package:kazumi/services/platform/quest_theater.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:flutter/services.dart';
@@ -82,6 +83,8 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
       _selectDestination(0);
       return;
     }
+
+    if (QuestTheater.enabled) return;
 
     final now = DateTime.now();
     final lastPromptAt = _lastExitPromptAt;

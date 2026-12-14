@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kazumi/services/platform/quest_theater.dart';
 
 import 'package:kazumi/bean/settings/settings_detail_scaffold.dart';
 import 'package:kazumi/bean/settings/settings_list.dart';
@@ -24,15 +25,16 @@ class _UpdateSettingsPageState extends State<UpdateSettingsPage> {
             SettingsSection(
               title: const Text('启动时检查更新'),
               tiles: [
-                SettingsTile.switchTile(
-                  leading: Icons.update_rounded,
-                  title: const Text('应用更新'),
-                  initialValue: _autoUpdate,
-                  onToggle: (value) {
-                    setState(() => _autoUpdate = value ?? !_autoUpdate);
-                    GStorage.putSetting(SettingsKeys.autoUpdate, _autoUpdate);
-                  },
-                ),
+                if (!QuestTheater.enabled)
+                  SettingsTile.switchTile(
+                    leading: Icons.update_rounded,
+                    title: const Text('应用更新'),
+                    initialValue: _autoUpdate,
+                    onToggle: (value) {
+                      setState(() => _autoUpdate = value ?? !_autoUpdate);
+                      GStorage.putSetting(SettingsKeys.autoUpdate, _autoUpdate);
+                    },
+                  ),
                 SettingsTile.switchTile(
                   leading: Icons.extension_rounded,
                   title: const Text('规则更新'),

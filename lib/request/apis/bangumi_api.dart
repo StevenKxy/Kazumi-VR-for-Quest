@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:kazumi/services/logging/logger.dart';
 import 'package:kazumi/request/config/api_endpoints.dart';
 import 'package:kazumi/request/clients/bangumi_client.dart';
@@ -405,7 +406,11 @@ class BangumiApi {
     return relations;
   }
 
-  static Future<EpisodeInfo> getBangumiEpisodeByID(int id, int episode) async {
+  static Future<EpisodeInfo> getBangumiEpisodeByID(
+    int id,
+    int episode, {
+    CancelToken? cancelToken,
+  }) async {
     EpisodeInfo episodeInfo = EpisodeInfo.fromTemplate();
     var params = <String, dynamic>{
       'subject_id': id,
@@ -416,9 +421,11 @@ class BangumiApi {
       final jsonData = await _client.get(
         ApiEndpoints.bangumiAPIDomain + ApiEndpoints.bangumiEpisodeByID,
         queryParameters: params,
+        cancelToken: cancelToken,
       );
       episodeInfo = EpisodeInfo.fromJson(jsonData['data'][0]);
     } catch (e) {
+      if (cancelToken?.isCancelled == true) rethrow;
       KazumiLogger().e('Network: resolve bangumi episode failed', error: e);
     }
     return episodeInfo;
@@ -469,12 +476,15 @@ class BangumiApi {
   }
 
   static Future<EpisodeCommentResponse> getBangumiCommentsByEpisodeID(
-      int id) async {
+    int id, {
+    CancelToken? cancelToken,
+  }) async {
     final jsonData = await _client.get(
       ApiEndpoints.formatUrl(
           ApiEndpoints.bangumiAPINextDomain +
               ApiEndpoints.bangumiEpisodeCommentsByIDNext,
           [id]),
+      cancelToken: cancelToken,
     );
     return EpisodeCommentResponse.fromJson(jsonData);
   }

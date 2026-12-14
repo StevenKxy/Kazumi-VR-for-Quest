@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:kazumi/services/platform/quest_theater.dart';
 import 'package:flutter/material.dart';
 import 'package:kazumi/app_module.dart';
 import 'package:kazumi/app_widget.dart';
@@ -27,6 +28,7 @@ import 'package:kazumi/navigation.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await QuestTheater.initialize();
   registerMsixPathProvider();
   AppDeepLinks().start();
   registerEchHttpLicenses();

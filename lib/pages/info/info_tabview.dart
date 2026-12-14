@@ -11,6 +11,7 @@ import 'package:skeletonizer/skeletonizer.dart';
 import 'package:kazumi/modules/bangumi/bangumi_item.dart';
 import 'package:kazumi/modules/bangumi/bangumi_interest.dart';
 import 'package:kazumi/modules/bangumi/bangumi_relation.dart';
+import 'package:kazumi/request/apis/bangumi_api.dart';
 import 'package:kazumi/modules/comments/comment_item.dart';
 import 'package:kazumi/modules/characters/character_item.dart';
 import 'package:kazumi/modules/staff/staff_item.dart';
@@ -34,6 +35,7 @@ class InfoTabView extends StatefulWidget {
     required this.loadCharacters,
     required this.loadStaff,
     required this.loadRelations,
+    this.onRelated,
     required this.bangumiItem,
     this.interest,
     required this.commentsList,
@@ -61,6 +63,7 @@ class InfoTabView extends StatefulWidget {
   final Future<void> Function() loadCharacters;
   final Future<void> Function() loadStaff;
   final Future<void> Function() loadRelations;
+  final ValueChanged<BangumiItem>? onRelated;
   final BangumiItem bangumiItem;
   final BangumiInterest? interest;
   final List<CommentItem> commentsList;
@@ -77,6 +80,16 @@ class _InfoTabViewState extends State<InfoTabView> {
   final maxWidth = 950.0;
   bool fullIntro = false;
   bool fullTag = false;
+  final _years = <int, Future<String?>>{};
+
+  Future<String?>? _missingYear(BangumiRelation relation) {
+    if (relation.year != null) return null;
+    final id = relation.bangumiItem.id;
+    return _years.putIfAbsent(id, () async {
+      final item = await BangumiApi.getBangumiInfoByID(id);
+      return BangumiRelation.yearOf(item?.airDate ?? '');
+    });
+  }
 
   Widget get infoBody {
     return Center(
@@ -267,6 +280,8 @@ class _InfoTabViewState extends State<InfoTabView> {
                         }
                         return _RelatedBangumiCardH(
                           relation: widget.relationList[index],
+                          onRelated: widget.onRelated,
+                          year: _missingYear(widget.relationList[index]),
                         );
                       },
                       childCount: itemCount,
@@ -518,7 +533,15 @@ class _InfoTabViewState extends State<InfoTabView> {
 }
 
 class _RelatedBangumiCardH extends StatelessWidget {
-  const _RelatedBangumiCardH({required this.relation});
+  const _RelatedBangumiCardH({
+    required this.relation,
+    required this.year,
+    this.onRelated,
+  });
+
+  final Future<String?>? year;
+
+  final ValueChanged<BangumiItem>? onRelated;
 
   static const double cardHeight = 108;
   static const double imageHeight = 92;
@@ -548,7 +571,11 @@ class _RelatedBangumiCardH extends StatelessWidget {
       ),
       child: InkWell(
         onTap: () {
-          context.pushNamed('/info/', arguments: bangumiItem);
+          if (onRelated != null) {
+            onRelated!(bangumiItem);
+          } else {
+            context.pushNamed('/info/', arguments: bangumiItem);
+          }
         },
         child: Padding(
           padding: const EdgeInsets.all(8),
@@ -590,14 +617,21 @@ class _RelatedBangumiCardH extends StatelessWidget {
                             ),
                           ),
                         ),
-                        Text(
-                          relationLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textScaler: textScaler,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            color: colorScheme.primary,
-                            fontWeight: FontWeight.w600,
+                        FutureBuilder<String?>(
+                          key: ValueKey(bangumiItem.id),
+                          future: year,
+                          initialData: relation.year,
+                          builder: (_, snapshot) => Text(
+                            snapshot.hasData
+                                ? '$relationLabel · ${snapshot.data}年'
+                                : relationLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textScaler: textScaler,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              color: colorScheme.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                       ],

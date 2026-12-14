@@ -155,6 +155,15 @@ class GStorage {
     collectibles = await _openBoxSafe<CollectedBangumi>('collectibles');
     histories = await _openBoxSafe<History>('histories');
     _setting = await _openBoxSafe<dynamic>('setting');
+    // Convert the previous centimetre offset using the default 2.4 m screen.
+    final oldDistance = _setting.get('questDanmakuDistance');
+    if (oldDistance is int) {
+      const depth = SettingsKeys.questDanmakuDepthPercent;
+      if (!_setting.containsKey(depth.name)) {
+        await putSetting(depth, (oldDistance.clamp(0, 40) * 100 / 240).round());
+      }
+      await _setting.delete('questDanmakuDistance');
+    }
     collectChanges =
         await _openBoxSafe<CollectedBangumiChange>('collectchanges');
     shieldList = await _openBoxSafe<String>('shieldList');

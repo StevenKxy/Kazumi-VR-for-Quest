@@ -65,3 +65,72 @@ class PlayerContentTabs extends StatelessWidget {
     );
   }
 }
+
+/// Both pages stay mounted for the lifetime of the Quest window, including
+/// when the first page is visible and the comments request is still pending.
+class QuestEpisodePages extends StatefulWidget {
+  const QuestEpisodePages({
+    super.key,
+    required this.controller,
+    required this.children,
+  });
+
+  final TabController controller;
+  final List<Widget> children;
+
+  @override
+  State<QuestEpisodePages> createState() => _QuestEpisodePagesState();
+}
+
+class _QuestEpisodePagesState extends State<QuestEpisodePages> {
+  late final _pages = PageController(
+    initialPage: widget.controller.index,
+    keepPage: false,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_selectPage);
+  }
+
+  @override
+  void didUpdateWidget(QuestEpisodePages oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller == widget.controller) return;
+    oldWidget.controller.removeListener(_selectPage);
+    widget.controller.addListener(_selectPage);
+    if (_pages.hasClients) _pages.jumpToPage(widget.controller.index);
+  }
+
+  void _selectPage() {
+    final tabs = widget.controller;
+    if (!tabs.indexIsChanging || !_pages.hasClients) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _pages.jumpToPage(tabs.index);
+    } else {
+      _pages.animateToPage(
+        tabs.index,
+        duration: tabs.animationDuration,
+        curve: Curves.ease,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_selectPage);
+    _pages.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => PageView(
+    controller: _pages,
+    allowImplicitScrolling: true,
+    onPageChanged: (index) {
+      if (!widget.controller.indexIsChanging) widget.controller.index = index;
+    },
+    children: widget.children,
+  );
+}

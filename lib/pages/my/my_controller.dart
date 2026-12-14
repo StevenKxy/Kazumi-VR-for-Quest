@@ -7,6 +7,7 @@ import 'package:kazumi/repositories/danmaku_shield_repository.dart';
 import 'package:kazumi/repositories/download_repository.dart';
 import 'package:kazumi/repositories/history_repository.dart';
 import 'package:kazumi/services/logging/logger.dart';
+import 'package:kazumi/services/platform/quest_theater.dart';
 import 'package:kazumi/services/update/auto_updater.dart';
 import 'package:mobx/mobx.dart';
 
@@ -153,6 +154,7 @@ abstract class _MyController with Store {
   }
 
   Future<bool> checkUpdate({String type = 'manual'}) async {
+    if (QuestTheater.enabled) return false;
     try {
       final autoUpdater = AutoUpdater();
 

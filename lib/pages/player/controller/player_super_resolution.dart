@@ -1,5 +1,7 @@
 import 'dart:io';
 
+const questSuperResolutionHint = 'Quest 性能较弱，不建议开启';
+
 enum SuperResolutionMode {
   off(
     storageValue: 1,

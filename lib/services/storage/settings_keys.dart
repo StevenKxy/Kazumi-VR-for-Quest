@@ -161,6 +161,16 @@ class SettingsKeys {
     0,
     group: SettingGroup.danmaku,
   );
+  static const questDanmakuDepthPercent = SettingKey<int>(
+    'questDanmakuDepthPercent',
+    4,
+    group: SettingGroup.danmaku,
+  );
+  static const questFloatingDanmaku = SettingKey<bool>(
+    'questFloatingDanmaku',
+    true,
+    group: SettingGroup.danmaku,
+  );
   static const danmakuArea = SettingKey<double>(
     _SettingBoxKey.danmakuArea,
     1.0,
@@ -605,6 +615,8 @@ class SettingsKeys {
     danmakuMassive,
     danmakuDeduplication,
     danmakuChConvert,
+    questFloatingDanmaku,
+    questDanmakuDepthPercent,
     danmakuArea,
     danmakuColor,
     danmakuDuration,

@@ -22,6 +22,7 @@ import 'package:kazumi/pages/download/download_controller.dart';
 import 'package:kazumi/services/player/audio_controller.dart';
 import 'package:kazumi/utils/async_session.dart';
 import 'package:kazumi/utils/device.dart';
+import 'package:kazumi/services/platform/quest_theater.dart';
 
 export 'package:kazumi/pages/player/controller/player_models.dart';
 
@@ -41,6 +42,7 @@ class PlayerController implements Disposable {
   final AudioController audioController;
   final AsyncSessionOwner _initializations = AsyncSessionOwner();
   Future<void>? _shutdownFuture;
+  String? initializationError;
   final PlayerPanelController panel = PlayerPanelController();
   final PlayerScreenshotController screenshots = PlayerScreenshotController();
   final PlayerDebugController debug = PlayerDebugController();
@@ -177,6 +179,7 @@ class PlayerController implements Disposable {
       return false;
     }
     final initialization = _initializations.begin();
+    initializationError = null;
 
     videoUrl = params.videoUrl;
     _bangumiName = params.bangumiName ?? '';
@@ -194,9 +197,11 @@ class PlayerController implements Disposable {
     playback.resetForInit();
     debug.playerLogLevel = GStorage.getSetting(SettingsKeys.playerLogLevel);
     playback.playerSpeed = GStorage.getSetting(SettingsKeys.defaultPlaySpeed);
-    panel.aspectRatioMode = PlayerAspectRatio.fromStorageValue(
-      GStorage.getSetting(SettingsKeys.defaultAspectRatioType),
-    );
+    panel.aspectRatioMode = QuestTheater.enabled
+        ? PlayerAspectRatio.automatic
+        : PlayerAspectRatio.fromStorageValue(
+            GStorage.getSetting(SettingsKeys.defaultAspectRatioType),
+          );
 
     playback.buttonSkipTime = GStorage.getSetting(SettingsKeys.buttonSkipTime);
     playback.arrowKeySkipTime =
@@ -222,6 +227,9 @@ class PlayerController implements Disposable {
         return false;
       }
       playback.loading = false;
+      if (e is TimeoutException) {
+        initializationError = '等待视频画面超时，请刷新或切换线路';
+      }
       KazumiLogger()
           .e('PlayerController: failed to initialize video', error: e);
       return false;

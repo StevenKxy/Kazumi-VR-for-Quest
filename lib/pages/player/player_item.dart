@@ -1,5 +1,9 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:kazumi/services/platform/quest_theater.dart';
+import 'package:flutter_volume_controller/flutter_volume_controller.dart';
+import 'package:kazumi/pages/video/quest_side_panel.dart';
+import 'package:kazumi/pages/settings/danmaku/danmaku_settings_sheet.dart';
 import 'package:kazumi/pages/player/player_item_panel.dart';
 import 'package:kazumi/pages/player/player_keyboard_shortcuts.dart';
 import 'package:kazumi/pages/player/controller/player_super_resolution.dart';
@@ -46,6 +50,7 @@ class PlayerItem extends StatefulWidget {
     required this.videoPageController,
     required this.fillsWindow,
     this.onToggleSidePanel,
+    this.onShowInfo,
     required this.changeEpisode,
     required this.onBackPressed,
     required this.keyboardFocus,
@@ -57,6 +62,7 @@ class PlayerItem extends StatefulWidget {
   final VideoPageController videoPageController;
   final bool fillsWindow;
   final VoidCallback? onToggleSidePanel;
+  final VoidCallback? onShowInfo;
   final Future<void> Function(int episode, {int currentRoad, int offset})
       changeEpisode;
   final VoidCallback onBackPressed;
@@ -74,6 +80,12 @@ class _PlayerItemState extends State<PlayerItem>
         WidgetsBindingObserver,
         TickerProviderStateMixin,
         KazumiDialogOwner {
+  final _questSettings = GlobalKey<QuestPanelGroupState>();
+  final _volumeStep = Stopwatch();
+  int _volumeDirection = 0;
+  final _clockSubscriptions = <StreamSubscription<dynamic>>[];
+  mobx.ReactionDisposer? _danmakuEnabledListener;
+
   late final PlayerController playerController;
   late final VideoPageController videoPageController =
       widget.videoPageController;
@@ -125,6 +137,8 @@ class _PlayerItemState extends State<PlayerItem>
   Timer? _adjustmentHudHideTimer;
   late final StreamSubscription<Duration> _danmakuPositionSubscription;
   late Duration _lastDanmakuPosition;
+  StreamSubscription<void>? _danmakuModeChanges;
+  bool _floatingDanmaku = false;
   final Set<PlayerPanelHold> _playerPanelHolds = <PlayerPanelHold>{};
   int _openPlayerMenuCount = 0;
   PlayerPanelHold? _progressBarDragHold;
@@ -158,6 +172,9 @@ class _PlayerItemState extends State<PlayerItem>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) async {
     super.didChangeAppLifecycleState(state);
+    // The embedded Android panel can pause while the XR scene remains visible.
+    // The XR session signals actual shutdown separately.
+    if (QuestTheater.enabled) return;
     if (state == AppLifecycleState.paused && !backgroundPlayback) {
       // Suspend before awaiting pause so a later resume wins; pause alone keeps prefetching.
       final suspend = playerController.playback.setPrefetchSuspended(true);
@@ -211,7 +228,7 @@ class _PlayerItemState extends State<PlayerItem>
   }
 
   Future<void> _updateAndroidPIPActions({bool force = false}) async {
-    if (!Platform.isAndroid) {
+    if (QuestTheater.enabled || !Platform.isAndroid) {
       return;
     }
     final bool playing = playerController.playback.playing;
@@ -325,7 +342,7 @@ class _PlayerItemState extends State<PlayerItem>
   }
 
   void _scheduleAndroidPIPSourceRectSync() {
-    if (!Platform.isAndroid || _pipSourceRectSyncScheduled) {
+    if (QuestTheater.enabled || !Platform.isAndroid || _pipSourceRectSyncScheduled) {
       return;
     }
     _pipSourceRectSyncScheduled = true;
@@ -491,6 +508,10 @@ class _PlayerItemState extends State<PlayerItem>
   }
 
   void _handleTap(PointerDeviceKind? pointerKind) {
+    if (QuestTheater.enabled) {
+      _toggleVideoController();
+      return;
+    }
     if (shouldToggleControllerOnPrimaryTap(
       isDesktop: isDesktop(),
       pointerKind: pointerKind,
@@ -502,7 +523,7 @@ class _PlayerItemState extends State<PlayerItem>
   }
 
   void _handleDoubleTap(PointerDeviceKind? pointerKind) {
-    if (shouldToggleFullscreenOnDoubleTap(
+    if (!QuestTheater.enabled && shouldToggleFullscreenOnDoubleTap(
       isDesktop: isDesktop(),
       isPip: videoPageController.isPip,
       pointerKind: pointerKind,
@@ -511,6 +532,23 @@ class _PlayerItemState extends State<PlayerItem>
       return;
     }
     playerController.playOrPause();
+  }
+
+  void _stepQuestVolume(double dy) {
+    if (dy == 0) return;
+    final direction = dy.sign.toInt();
+    if (_volumeDirection == direction && _volumeStep.elapsedMilliseconds < 135) {
+      return;
+    }
+    _volumeDirection = direction;
+    _volumeStep
+      ..reset()
+      ..start();
+    _handleMouseScroller();
+    // Small percentage changes truncate to the previous Android volume index.
+    unawaited(direction < 0
+        ? FlutterVolumeController.raiseVolume(null)
+        : FlutterVolumeController.lowerVolume(null));
   }
 
   void _handleMouseScroller() {
@@ -575,6 +613,9 @@ class _PlayerItemState extends State<PlayerItem>
   }
 
   void handleDanmaku() {
+    if (QuestTheater.enabled) {
+      unawaited(QuestTheater.channel.invokeMethod<void>('clear'));
+    }
     playerController.danmaku.canvasController.clear();
     if (playerController.danmaku.danmakuOn) {
       playerController.danmaku.setDanmakuEnabled(false);
@@ -855,11 +896,26 @@ class _PlayerItemState extends State<PlayerItem>
     _screenshotFeedbackController.forward(from: 0);
   }
 
+  void _showQuestDanmakuSettings() {
+    _questSettings.currentState?.open(
+      QuestPanelKind.danmaku,
+      (close) => DanmakuSettingsSheet(
+        onClose: close,
+        danmakuController: playerController.danmaku.canvasController,
+        onUpdateDanmakuSpeed: playerController.updateDanmakuSpeed,
+        onTimelineOffsetChanged: () {
+          playerController.danmaku.canvasController.clear();
+          unawaited(QuestTheater.channel.invokeMethod<void>('clear'));
+        },
+      ),
+    );
+  }
+
   Future<void> showSuperResolutionDialog() async {
     if (!mounted) return;
 
     // The mediacodec_embed renderer cannot apply super-resolution shaders.
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid && !QuestTheater.enabled) {
       final String androidVideoRenderer =
           GStorage.getSetting(SettingsKeys.androidVideoRenderer);
 
@@ -883,14 +939,34 @@ class _PlayerItemState extends State<PlayerItem>
       }
     }
 
+    SuperResolutionDialog dialog({
+      ValueChanged<SuperResolutionSelection?>? onFinish,
+    }) =>
+        SuperResolutionDialog(
+          mode: playerController.playback.superResolutionMode,
+          shader: SuperResolutionShader.fromStorageValue(
+            GStorage.getSetting(SettingsKeys.superResolutionShader),
+          ),
+          onFinish: onFinish,
+        );
+
+    if (QuestTheater.enabled) {
+      _questSettings.currentState?.open(
+        QuestPanelKind.resolution,
+        (close) => dialog(onFinish: (selection) {
+          close();
+          unawaited(_applyResolution(selection));
+        }),
+      );
+      return;
+    }
     final selection = await KazumiDialog.show<SuperResolutionSelection>(
-      builder: (context) => SuperResolutionDialog(
-        mode: playerController.playback.superResolutionMode,
-        shader: SuperResolutionShader.fromStorageValue(
-          GStorage.getSetting(SettingsKeys.superResolutionShader),
-        ),
-      ),
+      builder: (_) => dialog(),
     );
+    await _applyResolution(selection);
+  }
+
+  Future<void> _applyResolution(SuperResolutionSelection? selection) async {
     if (selection == null || !mounted) return;
     final (mode, shader) = selection;
     await GStorage.putSetting<int>(
@@ -1050,6 +1126,7 @@ class _PlayerItemState extends State<PlayerItem>
   }
 
   bool _isDanmakuSourceEnabled(DanmakuEntry danmaku) {
+    if (QuestTheater.enabled && danmaku.source == 'Quest') return true;
     if (!_danmakuBiliBiliSource && danmaku.source.contains('BiliBili')) {
       return false;
     }
@@ -1081,6 +1158,10 @@ class _PlayerItemState extends State<PlayerItem>
     final previous = _lastDanmakuPosition;
     final step = position - previous;
     if (step.abs() > _maxPlaybackStep * playerController.playback.playerSpeed) {
+      if (QuestTheater.enabled) {
+        unawaited(QuestTheater.channel.invokeMethod<void>('clear'));
+        _syncTheater();
+      }
       _lastDanmakuPosition = position;
       playerController.danmaku.canvasController.clear();
       return;
@@ -1101,6 +1182,27 @@ class _PlayerItemState extends State<PlayerItem>
           myController.isDanmakuBlocked(danmaku.message)) {
         continue;
       }
+      if (_floatingDanmaku) {
+        final option = playerController.danmaku.canvasController.option;
+        final type = _danmakuItemType(danmaku);
+        if ((type == DanmakuItemType.scroll && option.hideScroll) ||
+            (type == DanmakuItemType.top && option.hideTop) ||
+            (type == DanmakuItemType.bottom && option.hideBottom)) {
+          continue;
+        }
+        unawaited(
+          QuestTheater.channel.invokeMethod<void>('bullet', {
+            'text': danmaku.message,
+            'color': (_danmakuColor ? danmaku.color : Colors.white).toARGB32(),
+            'type': type.name,
+            'opacity': option.opacity,
+            'seconds': GStorage.getSetting(SettingsKeys.danmakuDuration),
+            'area': option.area,
+            'size': option.fontSize * 1.8,
+          }),
+        );
+        continue;
+      }
       playerController.danmaku.canvasController.addDanmaku(
         DanmakuContentItem(
           danmaku.message,
@@ -1111,9 +1213,31 @@ class _PlayerItemState extends State<PlayerItem>
     }
   }
 
+  Future<void> _pauseForQuest() async {
+    if (mounted && playerController.playback.playerPlaying) {
+      await playerController.pause(enableSync: false);
+      if (mounted) _syncTheater();
+    }
+  }
+
+  void _syncTheater() {
+    final playback = playerController.playback;
+    unawaited(
+      QuestTheater.channel.invokeMethod<void>('state', {
+        'playing': playback.playerPlaying,
+        'buffering': playback.playerBuffering,
+        'position': playback.playerPosition.inMilliseconds,
+        'speed': playback.playerSpeed,
+        'danmaku': _floatingDanmaku && playerController.danmaku.danmakuOn,
+        'depthPercent': GStorage.getSetting(SettingsKeys.questDanmakuDepthPercent),
+      }),
+    );
+  }
+
   Timer getPlayerTimer() {
     return Timer.periodic(const Duration(seconds: 1), (timer) {
       playerController.syncPlaybackState();
+      if (QuestTheater.enabled) _syncTheater();
       unawaited(_updateAndroidPIPActions());
       _syncAudioServiceState();
       if (!playerController.panel.volumeSeeking) {
@@ -1122,7 +1246,7 @@ class _PlayerItemState extends State<PlayerItem>
               .applyExternalVolume(playerController.playback.playerVolume);
         }
       }
-      if (!isDesktop() && !playerController.panel.brightnessSeeking) {
+      if (!QuestTheater.enabled && !isDesktop() && !playerController.panel.brightnessSeeking) {
         ScreenBrightnessPlatform.instance.application.then((value) {
           if (!mounted) return;
           playerController.panel.brightness = value;
@@ -1199,6 +1323,34 @@ class _PlayerItemState extends State<PlayerItem>
   void initState() {
     super.initState();
     playerController = widget.playerController;
+    if (QuestTheater.enabled) {
+      QuestTheater.onPause = _pauseForQuest;
+      _floatingDanmaku = GStorage.getSetting(SettingsKeys.questFloatingDanmaku);
+      final streams = playerController.playback.mediaPlayer?.stream;
+      if (streams != null) {
+        _clockSubscriptions.addAll([
+          streams.playing.listen((_) => _syncTheater()),
+          streams.buffering.listen((_) => _syncTheater()),
+          streams.rate.listen((_) => _syncTheater()),
+        ]);
+      }
+      _danmakuEnabledListener = mobx.reaction<bool>(
+        (_) => playerController.danmaku.danmakuOn,
+        (_) => _syncTheater(),
+      );
+      _syncTheater();
+      _danmakuModeChanges = GStorage.watchSettings(
+        [SettingsKeys.questFloatingDanmaku, SettingsKeys.questDanmakuDepthPercent],
+      ).listen((_) {
+        if (!mounted) return;
+        final previous = _floatingDanmaku;
+        _floatingDanmaku = GStorage.getSetting(SettingsKeys.questFloatingDanmaku);
+        _syncTheater();
+        if (previous == _floatingDanmaku) return;
+        playerController.danmaku.canvasController.clear();
+        unawaited(QuestTheater.channel.invokeMethod<void>('clear'));
+      });
+    }
     _initKeyboardActions();
     _initPlayerMenu();
     _fullscreenListener = mobx.reaction<bool>(
@@ -1214,7 +1366,7 @@ class _PlayerItemState extends State<PlayerItem>
         unawaited(_syncPIPAspectWhenVideoSizeReady());
       },
     );
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid && !QuestTheater.enabled) {
       PipUtils.initPipHandler(
         onAction: (action) async {
           if (!mounted) return;
@@ -1258,7 +1410,7 @@ class _PlayerItemState extends State<PlayerItem>
     webDavEnable = GStorage.getSetting(SettingsKeys.webDavEnable);
     webDavEnableHistory = GStorage.getSetting(SettingsKeys.webDavEnableHistory);
     playerController.danmaku.setDanmakuEnabled(
-      GStorage.getSetting(SettingsKeys.danmakuEnabledByDefault),
+      playerController.danmaku.enabledByDefault,
     );
     _border = GStorage.getSetting(SettingsKeys.danmakuBorder);
     _opacity = GStorage.getSetting(SettingsKeys.danmakuOpacity);
@@ -1297,6 +1449,14 @@ class _PlayerItemState extends State<PlayerItem>
 
   @override
   void dispose() {
+    if (QuestTheater.enabled) {
+      _danmakuModeChanges?.cancel();
+      _danmakuEnabledListener?.call();
+      for (final subscription in _clockSubscriptions) {
+        unawaited(subscription.cancel());
+      }
+      if (QuestTheater.onPause == _pauseForQuest) QuestTheater.onPause = null;
+    }
     // The route-scoped PlayerController owns playback disposal.
     _fullscreenListener();
     _playerSizeListener();
@@ -1311,7 +1471,7 @@ class _PlayerItemState extends State<PlayerItem>
     _panelVisibilityController.dispose();
     _screenshotFeedbackController.dispose();
     _disposePlayerMenu();
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid && !QuestTheater.enabled) {
       unawaited(_syncAndroidPIPPlayerPageState(false));
       PipUtils.disposePipHandler();
     }
@@ -1349,6 +1509,10 @@ class _PlayerItemState extends State<PlayerItem>
               child: Listener(
                 onPointerSignal: (pointerSignal) {
                   if (pointerSignal is PointerScrollEvent) {
+                    if (QuestTheater.enabled) {
+                      _stepQuestVolume(pointerSignal.scrollDelta.dy);
+                      return;
+                    }
                     _handleMouseScroller();
                     final scrollDelta = pointerSignal.scrollDelta;
                     final double volume =
@@ -1358,6 +1522,7 @@ class _PlayerItemState extends State<PlayerItem>
                 },
                 child: SizedBox.expand(
                   child: Stack(alignment: Alignment.center, children: [
+                    if (QuestTheater.enabled) QuestPanelGroup(key: _questSettings),
                     PlayerKeyboardShortcuts(
                       focusScopeNode: widget.keyboardFocus,
                       actions: keyboardActions,
@@ -1473,6 +1638,10 @@ class _PlayerItemState extends State<PlayerItem>
                             setPlaybackSpeed: setPlaybackSpeed,
                             showDanmakuSwitch: showDanmakuSwitch,
                             onToggleSidePanel: widget.onToggleSidePanel,
+                            onShowInfo: widget.onShowInfo,
+                            onShowDanmakuSettings: QuestTheater.enabled
+                                ? _showQuestDanmakuSettings
+                                : null,
                             handleFullscreen: handleFullscreen,
                             enterAndroidPictureInPicture:
                                 enterAndroidPictureInPicture,
@@ -1550,6 +1719,7 @@ class _PlayerItemState extends State<PlayerItem>
                                 final double delta = details.delta.dy;
 
                                 if (tapPosition < sectionWidth) {
+                                  if (QuestTheater.enabled) return;
                                   playerController.panel.brightnessSeeking =
                                       true;
                                   _showBrightnessAdjustmentHud();

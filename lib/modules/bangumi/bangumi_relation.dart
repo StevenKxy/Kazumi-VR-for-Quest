@@ -29,6 +29,11 @@ class BangumiRelation {
   final String relation;
   final BangumiItem bangumiItem;
 
+  String? get year => yearOf(bangumiItem.airDate);
+
+  static String? yearOf(String date) =>
+      RegExp(r'^(?:19|20)\d{2}').firstMatch(date.trim())?.group(0);
+
   factory BangumiRelation.fromJson(Map<String, dynamic> json) {
     final id = _parseInt(json['id']);
     if (id == null) {
@@ -54,7 +59,7 @@ class BangumiRelation {
         name: name,
         nameCn: nameCn.isEmpty ? name : nameCn,
         summary: '',
-        airDate: '',
+        airDate: (json['date'] ?? json['air_date'] ?? json['year'] ?? '').toString(),
         airWeekday: 0,
         rank: 0,
         images: images,

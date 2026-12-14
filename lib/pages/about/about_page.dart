@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kazumi/services/platform/quest_theater.dart';
 
 import 'package:kazumi/bean/settings/settings_detail_scaffold.dart';
 import 'package:kazumi/bean/widget/content_section.dart';
@@ -137,7 +138,8 @@ class _ProjectHeader extends StatelessWidget {
             runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              CheckUpdateButton(onCheckUpdate: onCheckUpdate),
+              if (!QuestTheater.enabled)
+                CheckUpdateButton(onCheckUpdate: onCheckUpdate),
               TextButton(
                 style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
                 onPressed: () => openAboutLink(

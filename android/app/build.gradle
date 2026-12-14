@@ -43,11 +43,8 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId "com.predidit.kazumi"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://docs.flutter.dev/deployment/android#reviewing-the-gradle-build-configuration.
-        minSdkVersion flutter.minSdkVersion
+        applicationId "com.kazumi.vr"
+        minSdkVersion 34
         targetSdkVersion flutter.targetSdkVersion
         versionCode flutterVersionCode.toInteger()
         versionName flutterVersionName
@@ -55,6 +52,9 @@ android {
 
     buildTypes {
         release {
+            // Spatial SDK resolves systems by class name during scene registration.
+            minifyEnabled false
+            shrinkResources false
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig signingConfigs.debug
@@ -63,6 +63,7 @@ android {
 
     packaging {
         jniLibs {
+            pickFirsts += ['**/libc++_shared.so']
             useLegacyPackaging = true
         }
     }
@@ -72,7 +73,11 @@ flutter {
     source '../..'
 }
 
-dependencies {}
+dependencies {
+    implementation 'com.meta.spatial:meta-spatial-sdk:0.15.0'
+    implementation 'com.meta.spatial:meta-spatial-sdk-toolkit:0.15.0'
+    implementation 'com.meta.spatial:meta-spatial-sdk-vr:0.15.0'
+}
 
 // F-droid splits APKs by ABI, and requires different versionCode for each ABI.
 // For flutter version X.Y.Z, version code is X0Y0ZA, where A is the ABI code.

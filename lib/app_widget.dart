@@ -9,6 +9,8 @@ import 'package:tray_manager/tray_manager.dart';
 import 'package:kazumi/services/logging/logger.dart';
 import 'package:kazumi/services/network/metered_network_service.dart';
 import 'package:kazumi/services/platform/app_exit.dart';
+import 'package:kazumi/services/platform/quest_theater.dart';
+import 'package:kazumi/pages/video/quest_window.dart';
 import 'package:kazumi/services/platform/tray_service.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:kazumi/bean/dialog/dialog_helper.dart';
@@ -283,6 +285,14 @@ class _AppWidgetState extends State<AppWidget>
 
         return MaterialApp.router(
           title: "Kazumi",
+          builder: QuestTheater.enabled
+              ? (context, child) => ValueListenableBuilder<double>(
+                    valueListenable: QuestTheater.layout,
+                    builder: (_, layout, page) =>
+                        QuestWindow(aspectRatio: layout, child: page!),
+                    child: child,
+                  )
+              : null,
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
           supportedLocales: const [
             Locale.fromSubtags(
