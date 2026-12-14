@@ -172,7 +172,8 @@ function openWindow(t) {
   c.stroke()
   c.restore()
 }
-// 30% margins on all sides. Extend the text layer 20% of the screen width
+// Leave 15% of the 4:3 canvas around the screen. Extend the text layer
+// 20% of the screen width
 // to either side, with a fixed fade mask so each glyph fades at the edges.
 const margin = .15
 const left = canvas.width * margin
