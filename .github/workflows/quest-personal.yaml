@@ -34,11 +34,20 @@ jobs:
       - name: Build Quest arm64 APK
         run: |
           trap 'rm -f "$RUNNER_TEMP/danmaku.json"' EXIT
-          # Flutter failures can print both encoded defines in the Gradle command.
+          # Keep Gradle diagnostics but suppress command lines containing Dart defines.
+          set -o pipefail
           if ! flutter build apk --release --no-pub --target-platform android-arm64 \
             --obfuscate --split-debug-info="$RUNNER_TEMP/symbols" \
-            --dart-define-from-file="$RUNNER_TEMP/danmaku.json" >/dev/null 2>&1; then
-            echo "::error::Build failed. Run Quest Android checks for diagnostics without credentials."
+            --dart-define-from-file="$RUNNER_TEMP/danmaku.json" 2>&1 |
+            sed -u -E '/dart[-_]define|DANDAN_|REFOREFOX/Id' |
+            tee "$RUNNER_TEMP/quest-build.log"; then
+            awk '/^\* What went wrong:/ { reason=1; next }
+                 /^\* Try:/ { reason=0 }
+                 (reason || /^([eE]: |Error: |Exception in thread |Caused by: )/) && NF {
+                   gsub(/%/, "%25")
+                   print "::error::" substr($0, 1, 500)
+                   if (++count == 8) exit
+                 }' "$RUNNER_TEMP/quest-build.log"
             exit 1
           fi
           cp build/app/outputs/flutter-apk/app-release.apk Kazumi-Quest.apk
