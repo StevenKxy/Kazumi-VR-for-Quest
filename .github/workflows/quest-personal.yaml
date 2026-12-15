@@ -23,7 +23,8 @@ jobs:
         with:
           channel: stable
           flutter-version: "3.50.3"
-      - run: sdkmanager "ndk;28.2.13676358"
+      - name: Install Android NDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358"'
       - run: flutter pub get --enforce-lockfile
       - name: Prepare masked danmaku credentials
         env:
