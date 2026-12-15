@@ -9,8 +9,6 @@ permissions:
   contents: write
 
 env:
-  DANDANAPI_APPID: ${{ secrets.DANDANAPI_APPID }}
-  DANDANAPI_KEY: ${{ secrets.DANDANAPI_KEY }}
   KAZUMI_APPID: ${{ secrets.KAZUMI_APPID }}
   KAZUMI_KEY: ${{ secrets.KAZUMI_KEY }}
 
@@ -49,8 +47,6 @@ jobs:
       - name: Build Quest arm64 APK
         run: >-
           flutter build apk --release --target-platform android-arm64
-          --dart-define=DANDANAPI_APPID=$DANDANAPI_APPID
-          --dart-define=DANDANAPI_KEY=$DANDANAPI_KEY
           --dart-define=KAZUMI_APPID=$KAZUMI_APPID
           --dart-define=KAZUMI_KEY=$KAZUMI_KEY
       - name: Stage unsigned APK

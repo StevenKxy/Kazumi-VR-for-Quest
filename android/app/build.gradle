@@ -51,7 +51,7 @@ android {
         }
         targetSdkVersion flutter.targetSdkVersion
         versionCode flutterVersionCode.toInteger()
-        versionName flutterVersionName
+        versionName "pre ${flutterVersionName}"
     }
 
     buildTypes {
@@ -81,5 +81,6 @@ dependencies {
     implementation 'com.meta.spatial:meta-spatial-sdk:0.15.0'
     implementation 'com.meta.spatial:meta-spatial-sdk-toolkit:0.15.0'
     implementation 'com.meta.spatial:meta-spatial-sdk-vr:0.15.0'
+    implementation 'com.meta.spatial:meta-spatial-sdk-isdk:0.15.0'
     testImplementation 'junit:junit:4.13.2'
 }

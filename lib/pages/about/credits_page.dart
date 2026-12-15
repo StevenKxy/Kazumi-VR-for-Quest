@@ -18,7 +18,7 @@ class CreditsPage extends StatelessWidget {
               children: const [
                 AboutLinkTile(
                   icon: Icons.people_outline_rounded,
-                  title: '贡献者',
+                  title: '原版 Kazumi 贡献者',
                   url: '${ApiEndpoints.sourceUrl}/graphs/contributors',
                 ),
                 AboutLinkTile(

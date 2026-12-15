@@ -30,6 +30,7 @@ class EnvironmentSettingsPage extends StatelessWidget {
           sections: [
             SettingsSection(
               title: const Text('背景'),
+              bottomInfo: const Text('同时按住右手柄扳机、侧键、A 和 B，在彩色透视和上次使用的背景之间切换。'),
               tiles: QuestEnvironment.modes.map(option).toList(),
             ),
             SettingsSection(

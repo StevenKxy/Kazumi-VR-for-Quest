@@ -119,8 +119,43 @@ class _PlayerPanelHoldMouseRegionState
   }
 }
 
-/// A controller ray can cross several rows on the way to a submenu.
-/// Open only on activation, keeping the parent menu and its panel hold alive.
+/// Keep a single overlay and one player hold while browsing menu pages.
+class _PlayerMenuPages extends StatefulWidget {
+  const _PlayerMenuPages(this.items);
+  final List<Widget> items;
+
+  @override
+  State<_PlayerMenuPages> createState() => _PlayerMenuPagesState();
+}
+
+class _PlayerMenuPagesState extends State<_PlayerMenuPages> {
+  final _pages = <PlayerClickSubmenu>[];
+
+  void open(PlayerClickSubmenu page) => setState(() => _pages.add(page));
+
+  @override
+  Widget build(BuildContext context) {
+    final page = _pages.lastOrNull;
+    return SizedBox(
+      width: 210,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (page != null)
+            TextButton.icon(
+              style: MenuButtonTheme.of(context).style,
+              onPressed: () => setState(_pages.removeLast),
+              icon: const Icon(Icons.arrow_back_rounded),
+              label: page.child,
+            ),
+          ...page?.menuChildren ?? widget.items,
+        ],
+      ),
+    );
+  }
+}
+
 class PlayerClickSubmenu extends StatelessWidget {
   const PlayerClickSubmenu({
     super.key,
@@ -132,30 +167,16 @@ class PlayerClickSubmenu extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => MenuAnchor(
-    animated: false,
-    menuChildren: menuChildren,
-    builder: (context, controller, _) {
-      final style = MenuButtonTheme.of(context).style;
-      return TextButton(
-        style: style,
-        onPressed: () {
-          if (controller.isOpen) {
-            controller.close();
-          } else {
-            controller.open();
-          }
-        },
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(child: child),
-            const SizedBox(width: 12),
-            const Icon(Icons.arrow_right_rounded),
-          ],
-        ),
-      );
-    },
+  Widget build(BuildContext context) => TextButton(
+    style: MenuButtonTheme.of(context).style,
+    onPressed: () =>
+        context.findAncestorStateOfType<_PlayerMenuPagesState>()!.open(this),
+    child: Row(
+      children: [
+        Expanded(child: child),
+        const Icon(Icons.chevron_right_rounded),
+      ],
+    ),
   );
 }
 
@@ -213,7 +234,10 @@ class _PlayerPanelHoldMenuAnchorState extends State<PlayerPanelHoldMenuAnchor> {
       onOpen: _handleOpen,
       onClose: _handleClose,
       builder: widget.builder,
-      menuChildren: widget.menuChildren,
+      menuChildren:
+          widget.menuChildren.any((item) => item is PlayerClickSubmenu)
+          ? [_PlayerMenuPages(widget.menuChildren)]
+          : widget.menuChildren,
     );
   }
 }

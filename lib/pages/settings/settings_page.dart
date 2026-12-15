@@ -6,6 +6,7 @@ import 'package:kazumi/bean/settings/settings_detail_scaffold.dart';
 import 'package:kazumi/bean/settings/settings_list.dart';
 import 'package:kazumi/bean/widget/content_section.dart';
 import 'package:kazumi/pages/settings/player_settings.dart';
+import 'package:kazumi/pages/settings/recenter_settings.dart';
 import 'package:kazumi/services/platform/quest_theater.dart';
 import 'package:kazumi/utils/constants.dart';
 
@@ -47,6 +48,13 @@ List<_SettingsGroup> get _settingsGroups => [
           icon: Icons.panorama_rounded,
           path: '/settings/environment',
         ),
+      if (QuestTheater.enabled)
+        const _SettingsCategory(
+          label: '视线回正',
+          description: '预览观看距离、俯仰角与荧幕旋转',
+          icon: Icons.gps_fixed_rounded,
+          path: '/settings/recenter',
+        ),
       _SettingsCategory(
         label: '弹幕设置',
         description: '弹幕来源与显示效果',
@@ -54,10 +62,10 @@ List<_SettingsGroup> get _settingsGroups => [
         path: '/settings/danmaku',
       ),
       _SettingsCategory(
-        label: '操作设置',
-        description: '播放器按键映射',
-        icon: Icons.keyboard_rounded,
-        path: '/settings/keyboard',
+        label: '手柄控制指南',
+        description: '手柄操作、荧幕调整与空间观影',
+        icon: Icons.sports_esports_rounded,
+        path: '/settings/controls',
       ),
     ],
   ),
@@ -318,6 +326,14 @@ class _SettingsMenu extends StatelessWidget {
   final String? selectedPath;
   final ValueChanged<String> onSelect;
 
+  void _select(BuildContext context, String path) {
+    if (path == '/settings/recenter') {
+      showRecenterSettings(context);
+    } else {
+      onSelect(path);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ScrollConfiguration(
@@ -337,7 +353,7 @@ class _SettingsMenu extends StatelessWidget {
                 _RailDestination(
                   category: category,
                   selected: selectedPath == category.path,
-                  onTap: () => onSelect(category.path),
+                  onTap: () => _select(context, category.path),
                 ),
             ] else
               Padding(
@@ -350,7 +366,7 @@ class _SettingsMenu extends StatelessWidget {
                         icon: category.icon,
                         title: category.label,
                         description: category.description,
-                        onTap: () => onSelect(category.path),
+                        onTap: () => _select(context, category.path),
                       ),
                   ],
                 ),

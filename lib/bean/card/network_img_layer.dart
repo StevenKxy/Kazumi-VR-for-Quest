@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:kazumi/services/platform/quest_theater.dart';
 import 'package:kazumi/services/logging/logger.dart';
 import 'package:kazumi/utils/constants.dart';
 import 'package:kazumi/utils/image_extension.dart';
@@ -112,6 +113,19 @@ class _NetworkImgLayerState extends State<NetworkImgLayer> {
 
     final (memCacheWidth, memCacheHeight) =
         _resolveDecodeSize(_cacheSize(context));
+    if (QuestTheater.enabled && widget.type == 'poster') {
+      // The enclosing Card clips the cover. Bucket nearby layout sizes to
+      // reuse decoded textures after small changes to the screen aspect.
+      final pixels = (((memCacheWidth ?? 288) + 31) ~/ 32 * 32).clamp(32, 288);
+      return Image(
+        image: ResizeImage(CachedNetworkImageProvider(imageUrl), width: pixels),
+        width: widget.width,
+        height: widget.height,
+        fit: widget.fit,
+        filterQuality: FilterQuality.low,
+        errorBuilder: (_, _, _) => _placeholder(context),
+      );
+    }
     return ClipRRect(
       clipBehavior: Clip.antiAlias,
       borderRadius: _borderRadius,
@@ -187,6 +201,12 @@ class _NetworkImgLayerState extends State<NetworkImgLayer> {
     final width = widget.width;
     final height = widget.height;
     final type = widget.type;
+    if (QuestTheater.enabled && type == 'poster') {
+      return ColoredBox(
+        color: Theme.of(context).colorScheme.surfaceContainerHigh,
+        child: const Center(child: Icon(Icons.image_outlined)),
+      );
+    }
     return Container(
       width: width,
       height: height,

@@ -605,7 +605,9 @@ abstract class _VideoPageController with Store implements Disposable {
         if (result.hasDanmakus) {
           playerController.danmaku.applyDanmakuLoad(
             result,
-            enableDanmaku: playerController.danmaku.enabledByDefault,
+            enableDanmaku: GStorage.getSetting(
+              SettingsKeys.danmakuEnabledByDefault,
+            ),
           );
         } else {
           playerController.danmaku.applyUnavailableDanmakuLoad(result);

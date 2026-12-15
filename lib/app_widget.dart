@@ -1,9 +1,7 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:dynamic_color/dynamic_color.dart';
-import 'package:flutter_displaymode/flutter_displaymode.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/services/logging/logger.dart';
 import 'package:kazumi/services/network/metered_network_service.dart';
@@ -12,7 +10,6 @@ import 'package:kazumi/pages/video/quest_window.dart';
 import 'package:kazumi/bean/settings/theme_provider.dart';
 import 'package:kazumi/navigation.dart';
 import 'package:kazumi/utils/constants.dart';
-import 'package:kazumi/utils/theme.dart';
 
 class AppWidget extends StatefulWidget {
   const AppWidget({super.key});
@@ -28,30 +25,6 @@ class _AppWidgetState extends State<AppWidget> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _configurePreferredDisplayMode();
-  }
-
-  Future<void> _configurePreferredDisplayMode() async {
-    if (!Platform.isAndroid) return;
-
-    try {
-      final modes = await FlutterDisplayMode.supported;
-      final storageDisplay = GStorage.getSetting(SettingsKeys.displayMode);
-      DisplayMode selectedMode = DisplayMode.auto;
-      if (storageDisplay != null) {
-        selectedMode = modes.firstWhere(
-          (e) => e.toString() == storageDisplay,
-          orElse: () => DisplayMode.auto,
-        );
-      }
-      final preferred = modes.firstWhere(
-        (el) => el == selectedMode,
-        orElse: () => DisplayMode.auto,
-      );
-      await FlutterDisplayMode.setPreferredMode(preferred);
-    } catch (e) {
-      KazumiLogger().e('DisPlay: set preferred mode failed', error: e);
-    }
   }
 
   @override
@@ -82,7 +55,6 @@ class _AppWidgetState extends State<AppWidget> with WidgetsBindingObserver {
     );
 
     final color = _storedThemeColor();
-    final oledEnhance = GStorage.getSetting(SettingsKeys.oledEnhance);
     final defaultDarkTheme = _buildAppTheme(
       brightness: Brightness.dark,
       color: color,
@@ -94,7 +66,7 @@ class _AppWidgetState extends State<AppWidget> with WidgetsBindingObserver {
         color: color,
         fontFamily: themeProvider.currentFontFamily,
       ),
-      oledEnhance ? oledDarkTheme(defaultDarkTheme) : defaultDarkTheme,
+      defaultDarkTheme,
       notify: false,
     );
   }
@@ -162,7 +134,6 @@ class _AppWidgetState extends State<AppWidget> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final ThemeProvider themeProvider = context.watch<ThemeProvider>();
-    bool oledEnhance = GStorage.getSetting(SettingsKeys.oledEnhance);
 
     var app = DynamicColorBuilder(
       builder: (theme, darkTheme) {
@@ -182,9 +153,6 @@ class _AppWidgetState extends State<AppWidget> with WidgetsBindingObserver {
                 fontFamily: themeProvider.currentFontFamily,
               )
             : themeProvider.dark;
-        final effectiveDarkTheme = useDynamicColor && oledEnhance
-            ? oledDarkTheme(dynamicDarkTheme)
-            : dynamicDarkTheme;
 
         return MaterialApp.router(
           title: "Kazumi",
@@ -210,7 +178,7 @@ class _AppWidgetState extends State<AppWidget> with WidgetsBindingObserver {
             countryCode: "CN",
           ),
           theme: lightTheme,
-          darkTheme: effectiveDarkTheme,
+          darkTheme: dynamicDarkTheme,
           themeMode: themeProvider.themeMode,
           scaffoldMessengerKey: rootScaffoldMessengerKey,
           routerConfig: ModularApp.routerConfigOf(context),

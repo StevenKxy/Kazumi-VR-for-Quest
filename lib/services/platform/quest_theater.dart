@@ -35,6 +35,7 @@ class QuestTheater {
   static bool enabled = false;
   static Future<void> Function()? onPause;
   static final layout = ValueNotifier<double>(16 / 9);
+  static final curved = ValueNotifier(false);
   static final environment = ValueNotifier(QuestEnvironment.passthrough);
 
   static Future<void> initialize() async {
@@ -52,10 +53,23 @@ class QuestTheater {
           if (call.method == 'pause') await onPause?.call();
           if (call.method == 'recenter') unawaited(recenter());
         });
+        final state = await channel.invokeMapMethod<String, dynamic>(
+          'preferences',
+        );
+        curved.value = state?['curved'] == true;
+        environment.value = QuestEnvironment.values.firstWhere(
+          (scene) => scene.id == state?['environment'],
+          orElse: () => QuestEnvironment.passthrough,
+        );
       }
     } on MissingPluginException {
       enabled = false;
     }
+  }
+
+  static Future<void> toggleCurve() async {
+    final applied = await channel.invokeMethod<bool>('curve', !curved.value);
+    if (applied != null) curved.value = applied;
   }
 
   static bool _centering = false;
@@ -169,7 +183,7 @@ class _QuestRecenterDialogState extends State<QuestRecenterDialog> {
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('视线回正'),
-    content: Text('请看向正前方，$_remaining 秒后将屏幕移至视线前方 2.4 米。'),
+    content: Text('请看向正前方，$_remaining 秒后按已保存的参数回正荧幕。'),
     actions: [
       TextButton(
         onPressed: () => KazumiDialog.dismiss(context: context),

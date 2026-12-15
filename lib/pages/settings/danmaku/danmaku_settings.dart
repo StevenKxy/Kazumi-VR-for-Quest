@@ -221,7 +221,8 @@ class _DanmakuSettingsPageState extends State<DanmakuSettingsPage> {
                 value: defaultDanmakuArea,
                 min: 0,
                 max: 1,
-                divisions: 8,
+                divisions: 100,
+                inputScale: 100,
                 valueLabel: '${(defaultDanmakuArea * 100).round()}%',
                 onChanged: updateDanmakuArea,
               ),
@@ -243,6 +244,7 @@ class _DanmakuSettingsPageState extends State<DanmakuSettingsPage> {
                 min: 0,
                 max: 3,
                 divisions: 30,
+                decimals: 1,
                 valueLabel: defaultDanmakuLineHeight.toStringAsFixed(1),
                 onChanged: (value) => updateDanmakuLineHeight(
                     double.parse(value.toStringAsFixed(1))),
@@ -351,6 +353,7 @@ class _DanmakuSettingsPageState extends State<DanmakuSettingsPage> {
                 min: 0.1,
                 max: 3,
                 divisions: 29,
+                decimals: 1,
                 valueLabel: defaultdanmakuBorderSize.toStringAsFixed(1),
                 onChanged: (value) => updateDanmakuBorderSize(
                     double.parse(value.toStringAsFixed(1))),
@@ -392,6 +395,7 @@ class _DanmakuSettingsPageState extends State<DanmakuSettingsPage> {
                 value: defaultDanmakuOpacity,
                 min: 0.1,
                 max: 1,
+                inputScale: 100,
                 valueLabel: '${(defaultDanmakuOpacity * 100).round()}%',
                 onChanged: (value) => updateDanmakuOpacity(
                     double.parse(value.toStringAsFixed(2))),

@@ -2,7 +2,8 @@ import 'package:flutter/services.dart' show appBuildName;
 
 class ApiEndpoints {
   /// 当前版本
-  static const String version = appBuildName ?? '0.0.0';
+  static const String version = 'pre${appBuildName ?? '0.0.1'}';
+  static const String upstreamVersion = '2.5.0';
 
   /// 规则API级别
   static const int apiLevel = 10;

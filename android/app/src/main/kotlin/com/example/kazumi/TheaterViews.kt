@@ -18,16 +18,27 @@ class QuestSideView(
     context: Context,
     private val pointer: (Int, Float, Float, Long) -> Unit,
 ) : View(context) {
-    private val frame = Bitmap.createBitmap(720, 960, Bitmap.Config.ARGB_8888)
+    private val full by lazy { Bitmap.createBitmap(720, 960, Bitmap.Config.ARGB_8888) }
+    private val scrolling by lazy { Bitmap.createBitmap(360, 480, Bitmap.Config.ARGB_8888) }
+    private var frame: Bitmap? = null
+    private val bounds = android.graphics.Rect()
+    private val filter = Paint(Paint.FILTER_BITMAP_FLAG)
 
-    fun update(bytes: ByteArray) {
-        if (bytes.size != frame.byteCount) return
-        frame.copyPixelsFromBuffer(ByteBuffer.wrap(bytes))
+    fun update(bytes: ByteBuffer) {
+        val target = when (bytes.remaining()) {
+            720 * 960 * 4 -> full
+            360 * 480 * 4 -> scrolling
+            else -> return
+        }
+        target.copyPixelsFromBuffer(bytes)
+        frame = target
         invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
-        canvas.drawBitmap(frame, null, android.graphics.Rect(0, 0, width, height), null)
+        val current = frame ?: return
+        bounds.set(0, 0, width, height)
+        canvas.drawBitmap(current, null, bounds, filter)
     }
 
     private var touching = false
@@ -63,7 +74,7 @@ class WindowGuide(context: Context) : View(context) {
 
     fun show(handle: Pair<Int, Int>, ratio: Float, preview: Boolean) {
         if (edge == handle && outline == preview &&
-            (preview || kotlin.math.abs(aspect - ratio) < .001f)) return
+            kotlin.math.abs(aspect - ratio) < .001f) return
         edge = handle
         aspect = ratio
         outline = preview
@@ -115,7 +126,7 @@ class WindowGuide(context: Context) : View(context) {
 }
 
 /** A transparent quad just in front of the screen. Times are measured in media milliseconds. */
-class TheaterOverlay(context: Context) : View(context) {
+class TheaterOverlay(context: Context, private val onActive: (Boolean) -> Unit) : View(context) {
     private data class Bullet(
         val text: String, val color: Int, val opacity: Float, val start: Long,
         val duration: Long, val line: Int, val type: String, val width: Float, val size: Float
@@ -151,10 +162,11 @@ class TheaterOverlay(context: Context) : View(context) {
             position < current && current - position < 300 -> current
             else -> position
         }
+        val resuming = rate == 0.0 && nextRate > 0.0
         updated = SystemClock.uptimeMillis()
         rate = nextRate
         if (state.argument<Boolean>("danmaku") != true) clear()
-        if (active.isNotEmpty()) invalidate()
+        if (active.isNotEmpty() && resuming) postInvalidateOnAnimation()
     }
 
     private fun now() = clock + ((SystemClock.uptimeMillis() - updated) * rate).toLong()
@@ -162,6 +174,7 @@ class TheaterOverlay(context: Context) : View(context) {
     fun clear() {
         if (active.isEmpty()) return
         active.clear()
+        onActive(false)
         invalidate()
     }
 
@@ -176,15 +189,21 @@ class TheaterOverlay(context: Context) : View(context) {
             (call.argument<Double>("seconds")!! * 1000).toLong().coerceIn(1500, 30000),
             nextLine++ % lines, call.argument<String>("type")!!, paint.measureText(text), paint.textSize
         ))
+        if (active.size == 1) onActive(true)
         invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
         val time = now()
+        if (active.isEmpty()) return
+        active.removeAll { time - it.start >= it.duration }
+        if (active.isEmpty()) {
+            onActive(false)
+            return
+        }
         val logicalWidth = height * 1.25f * screenAspect
         canvas.save()
         canvas.scale(width / logicalWidth, 1f)
-        active.removeAll { time - it.start >= it.duration }
         for (bullet in active) {
             val t = ((time - bullet.start).toFloat() / bullet.duration).coerceIn(0f, 1f)
             val x = if (bullet.type == "scroll") logicalWidth - (logicalWidth + bullet.width) * t

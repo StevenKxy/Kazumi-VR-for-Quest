@@ -24,6 +24,10 @@ class _QuestLibraryTabState extends State<QuestLibraryTab>
   @override
   bool get wantKeepAlive => true;
 
+  // Share the directory snapshot (including resolved titles) across routes.
+  static ({String path, List<DownloadRecord> records, DateTime scanned})?
+  _cache;
+  static Future<List<DownloadRecord>>? _scanning;
   List<DownloadRecord> _records = [];
   final _expanded = <String>{};
   String? _folder;
@@ -33,7 +37,42 @@ class _QuestLibraryTabState extends State<QuestLibraryTab>
   @override
   void initState() {
     super.initState();
+    final cached = _cache;
+    final selected = GStorage.getSetting(SettingsKeys.questLibraryDirectory);
+    if (cached != null && (selected.isEmpty || selected == cached.path)) {
+      _folder = cached.path;
+      _records = cached.records;
+      if (DateTime.now().difference(cached.scanned) <
+          const Duration(minutes: 5)) {
+        return;
+      }
+    }
     _refresh();
+  }
+
+  static Future<List<DownloadRecord>> _scanLibrary() async {
+    try {
+      final directory = await QuestLibrary.locate();
+      final records = await QuestLibrary.scan(directory);
+      final previous = {
+        for (final item in _cache?.records ?? <DownloadRecord>[])
+          item.key: item,
+      };
+      for (final item in records) {
+        final old = previous[item.key];
+        if (old == null) continue;
+        item.bangumiCover = old.bangumiCover;
+        item.bangumiName = old.bangumiName;
+      }
+      _cache = (
+        path: directory.path,
+        records: records,
+        scanned: DateTime.now(),
+      );
+      return records;
+    } finally {
+      _scanning = null;
+    }
   }
 
   Future<void> _refresh({bool choose = false}) async {
@@ -55,13 +94,13 @@ class _QuestLibraryTabState extends State<QuestLibraryTab>
           return;
         }
         await GStorage.putSetting(SettingsKeys.questLibraryDirectory, selected);
+        _cache = (path: selected, records: records, scanned: DateTime.now());
         _folder = selected;
         _records = records;
         _expanded.clear();
       } else {
-        final directory = await QuestLibrary.locate();
-        _folder = directory.path;
-        _records = await QuestLibrary.scan(directory);
+        _records = await (_scanning ??= _scanLibrary());
+        _folder = _cache?.path;
       }
       _error = null;
     } catch (error) {
@@ -69,7 +108,7 @@ class _QuestLibraryTabState extends State<QuestLibraryTab>
       final message = error is DownloadDirectoryException
           ? error.message
           : '无法读取下载目录，请重新选择';
-      if (choose && _records.isNotEmpty) {
+      if (_records.isNotEmpty) {
         KazumiDialog.showToast(message: message);
       } else {
         _error = message;
@@ -115,7 +154,9 @@ class _QuestLibraryTabState extends State<QuestLibraryTab>
   }
 
   Widget _content() {
-    if (_busy) return const Center(child: CircularProgressIndicator());
+    if (_busy && _records.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
     if (_error != null || _records.isEmpty) {
       return GeneralEmptyState(
         compact: true,
@@ -174,11 +215,10 @@ class _LibraryCardState extends State<_LibraryCard> {
     final item =
         GStorage.collectibles.get(id.toString())?.bangumiItem ??
         await BangumiApi.getBangumiInfoByID(id);
-    if (item == null || !mounted) return;
-    setState(() {
-      record.bangumiName = item.nameCn.isEmpty ? item.name : item.nameCn;
-      record.bangumiCover = item.images['large'] ?? '';
-    });
+    if (item == null) return;
+    record.bangumiName = item.nameCn.isEmpty ? item.name : item.nameCn;
+    record.bangumiCover = item.images['large'] ?? '';
+    if (mounted) setState(() {});
   }
 
   @override
@@ -186,6 +226,9 @@ class _LibraryCardState extends State<_LibraryCard> {
     final record = widget.record;
     return DownloadRecordCard(
       record: record,
+      sourceLabel: record.pluginName.substring(
+        QuestLibrary.sourcePrefix.length,
+      ),
       expanded: widget.expanded,
       onToggle: widget.onToggle,
       totalSpeed: 0,

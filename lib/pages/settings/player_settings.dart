@@ -11,7 +11,6 @@ import 'package:kazumi/pages/player/controller/player_super_resolution.dart';
 import 'package:kazumi/pages/settings/low_memory_mode_settings.dart';
 import 'package:kazumi/utils/constants.dart';
 import 'package:kazumi/services/storage/storage.dart';
-import 'package:kazumi/services/player/pip_utils.dart';
 import 'package:kazumi/bean/settings/settings_list.dart';
 import 'package:kazumi/utils/device.dart';
 
@@ -25,14 +24,13 @@ class PlayerSettingsPage extends StatefulWidget {
 class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
   static const double _minPlayerControllerLayerDisappearSeconds = 1;
   static const double _maxPlayerControllerLayerDisappearSeconds = 10;
-  static const int _playerControllerLayerDisappearDivisions = 18;
+  static const int _playerControllerLayerDisappearDivisions = 90;
 
   late double defaultPlaySpeed;
   late double defaultShortcutForwardPlaySpeed;
   late PlayerAspectRatio defaultAspectRatioMode;
   late bool hAenable;
   late bool androidEnableOpenSLES;
-  late bool androidAutoEnterPIP;
   late bool playResume;
   late bool showPlayerError;
   late bool privateMode;
@@ -40,10 +38,8 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
   late bool playerDisableAnimations;
   late bool forceAdBlocker;
   late bool autoPlayNext;
-  late bool backgroundPlayback;
   late bool brightnessVolumeGesture;
   late int playerButtonSkipTime;
-  late int playerArrowKeySkipTime;
   late int playerLogLevel;
   late int playerControllerLayerDisappearTime;
 
@@ -64,15 +60,11 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
     hAenable = GStorage.getSetting<bool>(SettingsKeys.hAenable);
     androidEnableOpenSLES =
         GStorage.getSetting<bool>(SettingsKeys.androidEnableOpenSLES);
-    androidAutoEnterPIP =
-        GStorage.getSetting<bool>(SettingsKeys.androidAutoEnterPIP);
     playResume = GStorage.getSetting<bool>(SettingsKeys.playResume);
     privateMode = GStorage.getSetting<bool>(SettingsKeys.privateMode);
     showPlayerError = GStorage.getSetting<bool>(SettingsKeys.showPlayerError);
     playerDebugMode = GStorage.getSetting<bool>(SettingsKeys.playerDebugMode);
     autoPlayNext = GStorage.getSetting<bool>(SettingsKeys.autoPlayNext);
-    backgroundPlayback =
-        GStorage.getSetting<bool>(SettingsKeys.backgroundPlayback);
     playerDisableAnimations =
         GStorage.getSetting<bool>(SettingsKeys.playerDisableAnimations);
     forceAdBlocker = GStorage.getSetting<bool>(SettingsKeys.forceAdBlocker);
@@ -83,8 +75,6 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
 
     playerButtonSkipTime =
         GStorage.getSetting<int>(SettingsKeys.buttonSkipTime);
-    playerArrowKeySkipTime =
-        GStorage.getSetting<int>(SettingsKeys.arrowKeySkipTime);
 
     playerControllerLayerDisappearTime = GStorage.getSetting<int>(
         SettingsKeys.playerControllerLayerDisappearTime);
@@ -111,9 +101,6 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
     if (!shouldReset) return;
 
     await GStorage.resetPlayerSettings();
-    if (Platform.isAndroid) {
-      await PipUtils.setAndroidAutoEnterPIPEnabled(false);
-    }
     if (!mounted) return;
     setState(_loadSettingsFromStorage);
     KazumiDialog.showToast(message: '已恢复默认播放设置');
@@ -311,18 +298,6 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
             title: Text('播放行为'),
             tiles: [
               SettingsTile.switchTile(
-                leading: Icons.headphones_rounded,
-                onToggle: (value) async {
-                  backgroundPlayback = value ?? !backgroundPlayback;
-                  await GStorage.putSetting<bool>(
-                      SettingsKeys.backgroundPlayback, backgroundPlayback);
-                  setState(() {});
-                },
-                title: Text('后台播放'),
-                description: Text('应用退到后台或熄屏时继续播放音频'),
-                initialValue: backgroundPlayback,
-              ),
-              SettingsTile.switchTile(
                 leading: Icons.history_rounded,
                 onToggle: (value) async {
                   playResume = value ?? !playResume;
@@ -346,21 +321,6 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
                 description: Text('当前视频播放完毕后自动播放下一集'),
                 initialValue: autoPlayNext,
               ),
-              if (Platform.isAndroid)
-                SettingsTile.switchTile(
-                  leading: Icons.picture_in_picture_alt_rounded,
-                  onToggle: (value) async {
-                    androidAutoEnterPIP = value ?? !androidAutoEnterPIP;
-                    await GStorage.putSetting<bool>(
-                        SettingsKeys.androidAutoEnterPIP, androidAutoEnterPIP);
-                    await PipUtils.setAndroidAutoEnterPIPEnabled(
-                        androidAutoEnterPIP);
-                    setState(() {});
-                  },
-                  title: Text('自动进入画中画'),
-                  description: Text('切到后台时，自动进入画中画'),
-                  initialValue: androidAutoEnterPIP,
-                ),
               SettingsTile.switchTile(
                 leading: Icons.block_rounded,
                 onToggle: (value) async {
@@ -461,7 +421,8 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
                 value: defaultPlaySpeed,
                 min: 0.25,
                 max: 3,
-                divisions: 11,
+                divisions: 275,
+                decimals: 2,
                 valueLabel: '${defaultPlaySpeed}x',
                 onChanged: (value) => updateDefaultPlaySpeed(
                     double.parse(value.toStringAsFixed(2))),
@@ -469,35 +430,15 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
               SettingsSliderTile(
                 leading: Icons.fast_forward_rounded,
                 title: Text('长按倍速'),
-                description: Text('长按屏幕或按住方向键时的倍速'),
+                description: Text('长按画面时的倍速'),
                 value: defaultShortcutForwardPlaySpeed,
                 min: 1.25,
                 max: 3,
-                divisions: 7,
+                divisions: 175,
+                decimals: 2,
                 valueLabel: '${defaultShortcutForwardPlaySpeed}x',
                 onChanged: (value) => updateDefaultShortcutForwardPlaySpeed(
                     double.parse(value.toStringAsFixed(2))),
-              ),
-              SettingsSliderTile(
-                leading: Icons.swap_horiz_rounded,
-                title: Text('方向键跳转'),
-                description: Text('左右方向键的快进/快退秒数'),
-                value: playerArrowKeySkipTime.toDouble(),
-                min: 0,
-                max: 15,
-                divisions: 15,
-                valueLabel: '$playerArrowKeySkipTime 秒',
-                onChanged: (value) {
-                  final newArrowKeySkipTime = value.toInt();
-                  if (newArrowKeySkipTime == playerArrowKeySkipTime) {
-                    return;
-                  }
-                  GStorage.putSetting<int>(
-                      SettingsKeys.arrowKeySkipTime, newArrowKeySkipTime);
-                  setState(() {
-                    playerArrowKeySkipTime = newArrowKeySkipTime;
-                  });
-                },
               ),
               SettingsTile(
                 leading: Icons.skip_next_rounded,
@@ -516,6 +457,7 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
                 min: _minPlayerControllerLayerDisappearSeconds,
                 max: _maxPlayerControllerLayerDisappearSeconds,
                 divisions: _playerControllerLayerDisappearDivisions,
+                decimals: 1,
                 valueLabel: formatPlayerControllerLayerDisappearSeconds(
                     playerControllerLayerDisappearSeconds),
                 onChanged: updatePlayerControllerLayerDisappearSeconds,

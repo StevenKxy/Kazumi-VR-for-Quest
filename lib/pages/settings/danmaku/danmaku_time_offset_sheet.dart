@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kazumi/bean/widget/number_edit_button.dart';
 
 import 'package:kazumi/bean/dialog/material_bottom_sheet.dart';
 import 'package:kazumi/bean/widget/tonal_card.dart';
@@ -6,7 +7,7 @@ import 'package:kazumi/services/storage/storage.dart';
 
 const double _minDanmakuTimeOffset = -180;
 const double _maxDanmakuTimeOffset = 180;
-const int _danmakuTimeOffsetDivisions = 36;
+const int _danmakuTimeOffsetDivisions = 360;
 
 double normalizeDanmakuTimeOffset(double value) {
   return value
@@ -108,11 +109,14 @@ class _DanmakuTimeOffsetSheetState extends State<DanmakuTimeOffsetSheet> {
                     Expanded(
                         child: FittedBox(
                       fit: BoxFit.scaleDown,
-                      child: Text(_formatDanmakuOffsetDuration(_offset),
-                          style: theme.textTheme.displaySmall?.copyWith(
-                            color: colors.onSurface,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          )),
+                      child: NumberEditButton(
+                        title: const Text('弹幕偏移（秒）'),
+                        label: _formatDanmakuOffsetDuration(_offset),
+                        value: _offset,
+                        min: _minDanmakuTimeOffset,
+                        max: _maxDanmakuTimeOffset,
+                        onChanged: _updateOffset,
+                      ),
                     )),
                     IconButton.filledTonal(
                       tooltip: '延后 1 秒',

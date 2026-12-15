@@ -21,24 +21,16 @@ class AboutPage extends StatelessWidget {
               ContentSection.group(
                 title: '项目',
                 children: const [
-                  AboutLinkTile(
-                    icon: Icons.code_rounded,
-                    title: '源代码',
-                    url: ApiEndpoints.sourceUrl,
-                  ),
+                  _ProjectLinks('源代码', ''),
+                  _ProjectLinks('问题反馈', '/issues'),
                   AboutLinkTile(
                     icon: Icons.language_rounded,
-                    title: '项目主页',
+                    title: '原版 Kazumi 主页',
                     url: ApiEndpoints.projectUrl,
                   ),
                   AboutLinkTile(
-                    icon: Icons.bug_report_rounded,
-                    title: '问题反馈',
-                    url: '${ApiEndpoints.sourceUrl}/issues',
-                  ),
-                  AboutLinkTile(
                     icon: Icons.forum_rounded,
-                    title: 'Telegram',
+                    title: '原版 Kazumi Telegram',
                     url: ApiEndpoints.telegramGroup,
                   ),
                 ],
@@ -48,7 +40,7 @@ class AboutPage extends StatelessWidget {
                 children: [
                   const AboutLinkTile(
                     icon: Icons.handshake_outlined,
-                    title: '贡献指南',
+                    title: '原版 Kazumi 贡献指南',
                     url:
                         '${ApiEndpoints.sourceUrl}/blob/main/static/doc/CONTRIBUTING.md',
                   ),
@@ -91,6 +83,43 @@ class AboutPage extends StatelessWidget {
   );
 }
 
+class _ProjectLinks extends StatelessWidget {
+  const _ProjectLinks(this.title, this.suffix);
+
+  final String title;
+  final String suffix;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            FilledButton.tonal(
+              onPressed: () => openAboutLink(
+                context,
+                'https://github.com/StevenKxy/Kazumi-VR-for-Quest$suffix',
+              ),
+              child: const Text('Quest 版'),
+            ),
+            OutlinedButton(
+              onPressed: () =>
+                  openAboutLink(context, '${ApiEndpoints.sourceUrl}$suffix'),
+              child: const Text('原版 Kazumi'),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
 class _ProjectHeader extends StatelessWidget {
   const _ProjectHeader();
 
@@ -106,7 +135,7 @@ class _ProjectHeader extends StatelessWidget {
           Semantics(
             header: true,
             child: Text(
-              'Kazumi',
+              'Kazumi VR for Quest',
               style: theme.textTheme.displayMedium?.copyWith(
                 color: colors.primary,
                 fontWeight: FontWeight.w600,
@@ -115,13 +144,16 @@ class _ProjectHeader extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            ApiEndpoints.version,
+            '${ApiEndpoints.version} · 基于 Kazumi ${ApiEndpoints.upstreamVersion}',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: colors.onSurfaceVariant,
             ),
           ),
           const SizedBox(height: 12),
-          Text('基于自定义规则的开源番剧应用', style: theme.textTheme.bodyLarge),
+          Text(
+            '针对 Meta Quest 的空间窗口、手柄操作和沉浸式观影进行适配。',
+            style: theme.textTheme.bodyLarge,
+          ),
           const SizedBox(height: 20),
           Wrap(
             spacing: 8,
@@ -134,7 +166,7 @@ class _ProjectHeader extends StatelessWidget {
                   context,
                   '${ApiEndpoints.sourceUrl}/releases',
                 ),
-                child: const Text('更新日志'),
+                child: const Text('原版 Kazumi 更新日志'),
               ),
             ],
           ),

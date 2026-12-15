@@ -183,7 +183,7 @@ class MainActivity: AudioServiceActivity() {
             TheaterActivity.sideChannel = channel
             channel.setMethodCallHandler { call, result ->
                 val theater = TheaterActivity.current
-                if (theater == null) result.success(null) else theater.handleSide(call, result)
+                if (theater == null) result.success(null) else theater.handleSide(call, result, flutterEngine.dartExecutor.binaryMessenger)
             }
         }
         theaterChannel = MethodChannel(

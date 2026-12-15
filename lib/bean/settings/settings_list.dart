@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kazumi/bean/widget/number_edit_button.dart';
 
 import 'package:kazumi/bean/widget/content_section.dart';
 import 'package:kazumi/bean/widget/split_list_row.dart';
@@ -230,29 +231,28 @@ class SettingsSliderTile extends StatelessWidget {
     required this.max,
     required this.onChanged,
     this.onChangeEnd,
+    this.decimals = 0,
+    this.inputScale = 1,
     this.divisions,
     this.leading,
     this.description,
-    this.sliderPadding = EdgeInsets.zero,
   });
 
   final Widget title;
   final IconData? leading;
   final Widget? description;
   final String valueLabel;
+  final int decimals;
+  final double inputScale;
   final double value;
   final double min;
   final double max;
   final int? divisions;
-  final EdgeInsetsGeometry? sliderPadding;
   final ValueChanged<double> onChanged;
   final ValueChanged<double>? onChangeEnd;
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
       child: Column(
@@ -268,22 +268,18 @@ class SettingsSliderTile extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 12),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: colorScheme.secondaryContainer,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  valueLabel,
-                  style: textTheme.labelMedium?.copyWith(
-                    color: colorScheme.onSecondaryContainer,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
+              NumberEditButton(
+                title: title,
+                label: valueLabel,
+                value: value,
+                min: min,
+                max: max,
+                decimals: decimals,
+                scale: inputScale,
+                onChanged: (next) {
+                  onChanged(next);
+                  onChangeEnd?.call(next);
+                },
               ),
             ],
           ),
@@ -294,7 +290,7 @@ class SettingsSliderTile extends StatelessWidget {
             max: max,
             divisions: divisions,
             showValueIndicator: ShowValueIndicator.never,
-            padding: sliderPadding,
+            padding: EdgeInsets.zero,
             onChanged: onChanged,
             onChangeEnd: onChangeEnd,
           ),

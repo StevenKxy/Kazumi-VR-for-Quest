@@ -53,8 +53,51 @@ class _BBCodeWidgetState extends State<BBCodeWidget> {
     }
   }
 
+  List<dynamic>? _elements;
+  final _links = <BBCodeText, TapGestureRecognizer>{};
+
+  TapGestureRecognizer? _recognizer(BBCodeText span) {
+    if (span.link == null && !span.masked) return null;
+    return _links.putIfAbsent(span, () {
+      return TapGestureRecognizer()
+        ..onTap = () {
+          if ((!span.masked || _isVisible) && span.link != null) {
+            launchUrl(Uri.parse(span.link!));
+          } else if (span.masked) {
+            setState(() => _isVisible = !_isVisible);
+          }
+        };
+    });
+  }
+
+  void _clearLinks() {
+    for (final recognizer in _links.values) {
+      recognizer.dispose();
+    }
+    _links.clear();
+  }
+
   @override
-  Widget build(BuildContext context) {
+  void dispose() {
+    _clearLinks();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(BBCodeWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.bbcode != widget.bbcode) {
+      _clearLinks();
+      _elements = null;
+      _isVisible = false;
+    }
+  }
+
+  List<dynamic> _parse() {
+    // Tags begin with '[' and Bangumi emoticons begin with '('.
+    if (!widget.bbcode.contains('[') && !widget.bbcode.contains('(')) {
+      return [BBCodeText(text: widget.bbcode)];
+    }
     BBCodeParser.checkVersion();
     final input = InputStream.fromString(widget.bbcode);
     final lexer = BBCodeLexer(input);
@@ -62,10 +105,18 @@ class _BBCodeWidgetState extends State<BBCodeWidget> {
     final parser = BBCodeParser(tokens);
     final tree = parser.document();
     final bbcodeBaseListener = BBCodeBaseListener();
-    ParseTreeWalker.DEFAULT.walk(bbcodeBaseListener, tree);
-    bbCodeTag.clear();
+    try {
+      ParseTreeWalker.DEFAULT.walk(bbcodeBaseListener, tree);
+      return bbcodeBaseListener.bbcode;
+    } finally {
+      bbCodeTag.clear();
+    }
+  }
 
-    final imageUrls = bbcodeBaseListener.bbcode
+  @override
+  Widget build(BuildContext context) {
+    final elements = _elements ??= _parse();
+    final imageUrls = elements
         .whereType<BBCodeImg>()
         .map((e) => e.imageUrl)
         .toList();
@@ -77,7 +128,7 @@ class _BBCodeWidgetState extends State<BBCodeWidget> {
           textScaler: widget.textScaler,
           text: TextSpan(
             style: DefaultTextStyle.of(context).style,
-            children: bbcodeBaseListener.bbcode.map((e) {
+            children: elements.map((e) {
               if (e is BBCodeText) {
                 Color? textColor = (!_isVisible && e.masked)
                     ? Colors.transparent
@@ -93,18 +144,7 @@ class _BBCodeWidgetState extends State<BBCodeWidget> {
                   mouseCursor: (e.link != null || e.masked)
                       ? SystemMouseCursors.click
                       : SystemMouseCursors.text,
-                  recognizer: TapGestureRecognizer()
-                    ..onTap = (e.link != null || e.masked)
-                        ? () {
-                            if ((!e.masked || _isVisible) && e.link != null) {
-                              launchUrl(Uri.parse(e.link!));
-                            } else if (e.masked) {
-                              setState(() {
-                                _isVisible = !_isVisible;
-                              });
-                            }
-                          }
-                        : null,
+                  recognizer: _recognizer(e),
                   style: TextStyle(
                     fontWeight: (e.bold) ? FontWeight.bold : null,
                     fontStyle: (e.italic) ? FontStyle.italic : null,

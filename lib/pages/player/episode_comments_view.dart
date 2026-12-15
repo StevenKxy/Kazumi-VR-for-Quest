@@ -139,7 +139,9 @@ class EpisodeCommentsView extends StatelessWidget {
                         keepAlive: true,
                         child: IndexedSemantics(
                           index: index,
-                          child: UserCommentsCard.episode(comments[index]),
+                          child: RepaintBoundary(
+                            child: UserCommentsCard.episode(comments[index]),
+                          ),
                         ),
                       ),
                       childCount: comments.length,

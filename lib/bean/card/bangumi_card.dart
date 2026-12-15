@@ -29,6 +29,7 @@ class BangumiCardV extends StatelessWidget {
                   tag: bangumiItem.id,
                   child: NetworkImgLayer(
                     src: bangumiItem.images['large'] ?? '',
+                    type: 'poster',
                     width: constraints.maxWidth,
                     height: constraints.maxHeight,
                   ),

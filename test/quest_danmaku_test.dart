@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
@@ -8,6 +9,7 @@ import 'package:kazumi/modules/danmaku/danmaku_module.dart';
 import 'package:kazumi/pages/download/download_controller.dart';
 import 'package:kazumi/pages/player/controller/player_danmaku_controller.dart';
 import 'package:kazumi/pages/settings/danmaku/quest_danmaku_tile.dart';
+import 'package:kazumi/request/core/dio_factory.dart';
 import 'package:kazumi/services/platform/quest_theater.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -61,6 +63,7 @@ void main() {
   });
 
   tearDown(() async {
+    DioFactory.reset();
     QuestTheater.enabled = false;
     await GStorage.putSetting(SettingsKeys.danmakuTimeOffset, 0.0);
   });
@@ -90,74 +93,105 @@ void main() {
       await tester.tapAt(bounds.center);
       await tester.pumpAndSettle();
       expect(GStorage.getSetting(depth), 50);
+      await tester.tap(find.text('50%'));
+      await tester.pumpAndSettle();
+      for (final digit in ['3', '7']) {
+        await tester.tap(find.text(digit));
+        await tester.pump();
+      }
+      await tester.tap(find.text('确定'));
+      await tester.pumpAndSettle();
+      expect(GStorage.getSetting(depth), 37);
+      expect(tester.widget<Slider>(slider).value, 37);
     },
   );
 
-  for (final local in [false, true]) {
-    test('Quest loops the demo for local playback = $local', () async {
-      QuestTheater.enabled = true;
-      final controller = PlayerDanmakuController(
-        isLocalPlayback: () => local,
-        downloadController: _Downloads(),
-      );
-      final result = await controller.fetchDanmaku(456, 'demo', 3);
-      expect(controller.enabledByDefault, isTrue);
-      expect(result.danmakus, hasLength(800));
-      expect(result.danmakus.map((item) => item.type).toSet(), {1, 4, 5});
-      controller.applyDanmakuLoad(
-        result,
-        enableDanmaku: controller.enabledByDefault,
-      );
-      final crossing = controller.danmakusPlayedBetween(
-        const Duration(seconds: 1198),
-        const Duration(seconds: 1201),
-      );
-      expect(crossing.map((item) => item.time), [1198.75, .25]);
-      expect(crossing.every((item) => item.source == 'Quest'), isTrue);
-      await GStorage.putSetting(SettingsKeys.danmakuTimeOffset, 1.0);
-      expect(
-        controller.danmakusPlayedBetween(
-          Duration.zero,
-          const Duration(seconds: 1),
-        ),
-        isEmpty,
-      );
-      expect(
-        controller
-            .danmakusPlayedBetween(
-              const Duration(seconds: 2401),
-              const Duration(seconds: 2402),
-            )
-            .single
-            .time,
-        .25,
-      );
-    });
-  }
+  test('Quest matches the episode online and can switch sources', () async {
+    QuestTheater.enabled = true;
+    final paths = <String>[];
+    DioFactory.apiDio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          final path = options.uri.path;
+          paths.add(path);
+          final data = path == '/api/v2/bangumi/bgmtv/123'
+              ? {
+                  'bangumi': {'animeId': 456, 'episodes': []},
+                  'success': true,
+                  'errorCode': 0,
+                  'errorMessage': '',
+                }
+              : {
+                  'comments': [
+                    {'m': path, 'p': '3,1,16777215,BiliBili'},
+                  ],
+                };
+          handler.resolve(Response(requestOptions: options, data: data));
+        },
+      ),
+    );
+    final controller = PlayerDanmakuController(
+      isLocalPlayback: () => false,
+      downloadController: _Downloads(),
+    );
+    final result = await controller.fetchDanmaku(123, 'online', 2);
+    expect(result.bangumiID, 456);
+    expect(result.danmakus.single.message, '/api/v2/comment/4560002');
+    controller.applyDanmakuLoad(result, enableDanmaku: true);
+    expect(await controller.getDanDanmakuByEpisodeID(789), isTrue);
+    expect(controller.danDanmakus.single.message, '/api/v2/comment/789');
+    expect(paths, [
+      '/api/v2/bangumi/bgmtv/123',
+      '/api/v2/comment/4560002',
+      '/api/v2/comment/789',
+    ]);
+  });
 
-  test(
-    'Non-Quest playback uses cached episode comments without looping',
-    () async {
-      final controller = PlayerDanmakuController(
-        isLocalPlayback: () => true,
-        downloadController: _Downloads(),
-      );
-      final result = await controller.fetchDanmaku(123, 'offline', 2);
-      controller.applyDanmakuLoad(result, enableDanmaku: true);
-      expect(controller.danmakuOn, isTrue);
-      final entries = controller.danmakusPlayedBetween(
-        const Duration(minutes: 20),
-        const Duration(minutes: 20, seconds: 2),
-      );
-      expect(entries.single.message, '第二集');
-      expect(entries.single.source, 'BiliBili');
-      expect(
-        controller.danmakusPlayedBetween(
-          const Duration(minutes: 40),
-          const Duration(minutes: 40, seconds: 2),
-        ),
-        isEmpty,
-      );
-    },
-  );
+  test('Quest reports a rejected request without demo comments', () async {
+    QuestTheater.enabled = true;
+    DioFactory.apiDio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          handler.reject(
+            DioException.badResponse(
+              statusCode: 401,
+              requestOptions: options,
+              response: Response(requestOptions: options, statusCode: 401),
+            ),
+          );
+        },
+      ),
+    );
+    final controller = PlayerDanmakuController(
+      isLocalPlayback: () => false,
+      downloadController: _Downloads(),
+    );
+    final result = await controller.fetchDanmaku(123, 'online', 2);
+    expect(result.isFailed, isTrue);
+    expect(result.danmakus, isEmpty);
+  });
+
+  test('Quest playback uses cached episode comments without looping', () async {
+    QuestTheater.enabled = true;
+    final controller = PlayerDanmakuController(
+      isLocalPlayback: () => true,
+      downloadController: _Downloads(),
+    );
+    final result = await controller.fetchDanmaku(123, 'offline', 2);
+    controller.applyDanmakuLoad(result, enableDanmaku: true);
+    expect(controller.danmakuOn, isTrue);
+    final entries = controller.danmakusPlayedBetween(
+      const Duration(minutes: 20),
+      const Duration(minutes: 20, seconds: 2),
+    );
+    expect(entries.single.message, '第二集');
+    expect(entries.single.source, 'BiliBili');
+    expect(
+      controller.danmakusPlayedBetween(
+        const Duration(minutes: 40),
+        const Duration(minutes: 40, seconds: 2),
+      ),
+      isEmpty,
+    );
+  });
 }

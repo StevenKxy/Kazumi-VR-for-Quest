@@ -55,7 +55,6 @@ class _QuestDanmakuTileState extends State<QuestDanmakuTile> {
                 min: 0,
                 max: 100,
                 divisions: 100,
-                sliderPadding: null,
                 onChanged: (value) =>
                     setState(() => _pendingDistance = value.round()),
                 onChangeEnd: _saveDistance,

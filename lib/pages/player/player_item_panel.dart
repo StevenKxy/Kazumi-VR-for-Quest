@@ -917,6 +917,20 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
                 tooltip: '画中画',
                 icon: const Icon(Icons.picture_in_picture, color: Colors.white),
               ),
+            if (QuestTheater.enabled)
+              ValueListenableBuilder<bool>(
+                valueListenable: QuestTheater.curved,
+                builder: (_, curved, _) => IconButton(
+                  onPressed: QuestTheater.toggleCurve,
+                  tooltip: curved ? '切换到平面荧幕' : '切换到曲面荧幕',
+                  icon: Icon(
+                    curved
+                        ? Icons.panorama_wide_angle_rounded
+                        : Icons.rectangle_outlined,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
             if (compact) _buildDanmakuToggleButton(context),
             PlayerPanelHoldCollectButton(
               acquirePlayerPanelHold: widget.acquirePlayerPanelHold,
@@ -953,11 +967,10 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
                   ),
                   _syncPlayMenuItem,
                 ],
-                if (!QuestTheater.enabled)
-                  KazumiMenuItem(
-                    onPressed: widget.showDanmakuSwitch,
-                    label: '弹幕切换',
-                  ),
+                KazumiMenuItem(
+                  onPressed: widget.showDanmakuSwitch,
+                  label: '弹幕切换',
+                ),
                 if (QuestTheater.enabled)
                   PlayerClickSubmenu(
                     menuChildren: [

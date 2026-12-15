@@ -75,6 +75,10 @@ void main() {
       expect(find.text(child), findsOneWidget);
       expect(find.text(parent), findsOneWidget);
     }
+    expect(find.text('定时关闭'), findsNothing);
+    await tap('内置全景');
+    expect(find.text('湖畔星夜'), findsNothing);
+    await tap('空间设置');
     await pointer.moveTo(tester.getCenter(find.text('定时关闭')));
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('15 分钟'), findsNothing);

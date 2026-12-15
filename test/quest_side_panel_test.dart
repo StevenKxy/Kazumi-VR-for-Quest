@@ -6,11 +6,89 @@ import 'package:kazumi/modules/bangumi/bangumi_relation.dart';
 import 'package:kazumi/pages/player/controller/player_super_resolution.dart';
 import 'package:kazumi/services/platform/quest_theater.dart';
 import 'package:kazumi/pages/player/super_resolution_dialog.dart';
+import 'package:kazumi/pages/settings/recenter_settings.dart';
 import 'package:kazumi/pages/video/player_content_tabs.dart';
 import 'package:kazumi/pages/video/quest_side_panel.dart';
 import 'package:kazumi/pages/video/quest_window.dart';
 
 void main() {
+  testWidgets('recenter previews in place and commits only on save', (
+    tester,
+  ) async {
+    final calls = <MethodCall>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    const side = MethodChannel('com.kazumi.vr/side');
+    messenger.setMockMethodCallHandler(side, (_) async => null);
+    messenger.setMockMethodCallHandler(QuestTheater.channel, (call) async {
+      calls.add(call);
+      if (call.method == 'beginCenterPreview') return [2.1, 12.0, 90.0];
+      return null;
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showRecenterSettings(context),
+              child: const Text('回正'),
+            ),
+          ),
+        ),
+      ),
+    );
+    for (final save in [false, true]) {
+      await tester.tap(find.text('回正'));
+      await tester.pumpAndSettle();
+      expect(find.text('荧幕预览'), findsOneWidget);
+      final sliders = tester.widgetList<Slider>(find.byType(Slider)).toList();
+      expect(sliders.map((s) => s.value), [2.1, 12, 90]);
+      sliders[0].onChanged!(1.5);
+      sliders[1].onChanged!(-30);
+      sliders[2].onChanged!(360);
+      await tester.pump();
+      expect(calls.last.method, 'previewCenter');
+      expect(calls.last.arguments, [1.5, -30, 360]);
+      // The editor is inside the offscreen Navigator of the Quest panel.
+      tester
+          .widget<TextButton>(
+            find.ancestor(
+              of: find.text('1.50 米'),
+              matching: find.bySubtype<TextButton>(),
+            ),
+          )
+          .onPressed!();
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(QuestSidePanel),
+          matching: find.byType(AlertDialog),
+        ),
+        findsOneWidget,
+      );
+      for (final digit in ['2', '.', '1', '7', '确定']) {
+        tester
+            .widget<FilledButton>(
+              find.ancestor(
+                of: find.text(digit),
+                matching: find.bySubtype<FilledButton>(),
+              ),
+            )
+            .onPressed!();
+        await tester.pumpAndSettle();
+      }
+      expect(calls.last.arguments, [2.17, -30, 360]);
+      final button = find.widgetWithText(
+        save ? FilledButton : TextButton,
+        save ? '保存' : '取消',
+      );
+      tester.widget<ButtonStyleButton>(button).onPressed!();
+      await tester.pumpAndSettle();
+      expect(calls.last.method, 'finishCenterPreview');
+      expect(calls.last.arguments, save);
+      expect(find.text('荧幕预览'), findsNothing);
+    }
+  });
+
   testWidgets('side panel slider drag retains the primary pointer button', (
     tester,
   ) async {

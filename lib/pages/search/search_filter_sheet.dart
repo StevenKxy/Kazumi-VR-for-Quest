@@ -105,63 +105,84 @@ class _SearchFilterSheetState extends State<_SearchFilterSheet> {
     });
   }
 
-  Widget _buildScoreRangeSlider(SearchDoubleRange range) {
-    final values = _safeRangeValues(
-      range.min ?? 0,
-      range.max ?? 10,
-      0,
-      10,
-    );
-    return RangeSlider(
-      values: values,
-      min: 0,
-      max: 10,
-      divisions: 20,
-      labels: RangeLabels(
-        values.start.toStringAsFixed(1),
-        values.end.toStringAsFixed(1),
-      ),
-      onChanged: (value) {
-        setState(() {
-          _draft = _draft.copyWith(
-            scoreRange: SearchDoubleRange(
-              min: value.start,
-              max: value.end,
+  Widget _rangeEditor({
+    required String title,
+    required RangeValues values,
+    required double min,
+    required double max,
+    required int decimals,
+    required ValueChanged<RangeValues> onChanged,
+  }) {
+    final start = values.start.toStringAsFixed(decimals);
+    final end = values.end.toStringAsFixed(decimals);
+    return Column(
+      children: [
+        RangeSlider(
+          values: values,
+          min: min,
+          max: max,
+          divisions: decimals == 0 ? null : 100,
+          labels: RangeLabels(start, end),
+          onChanged: onChanged,
+        ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            NumberEditButton(
+              title: Text('$title下限'),
+              label: start,
+              value: values.start,
+              min: min,
+              max: values.end,
+              decimals: decimals,
+              onChanged: (value) => onChanged(RangeValues(value, values.end)),
             ),
-          );
-        });
-      },
+            const Text('  至  '),
+            NumberEditButton(
+              title: Text('$title上限'),
+              label: end,
+              value: values.end,
+              min: values.start,
+              max: max,
+              decimals: decimals,
+              onChanged: (value) => onChanged(RangeValues(values.start, value)),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
-  Widget _buildRankRangeSlider(SearchIntRange range) {
-    final values = _safeRangeValues(
-      (range.min ?? 1).toDouble(),
-      (range.max ?? 10000).toDouble(),
-      1,
-      10000,
-    );
-    return RangeSlider(
-      values: values,
-      min: 1,
-      max: 10000,
-      divisions: 100,
-      labels: RangeLabels(
-        '${values.start.round()}',
-        '${values.end.round()}',
-      ),
-      onChanged: (value) {
-        setState(() {
+  Widget _buildScoreRangeSlider(SearchDoubleRange range) => _rangeEditor(
+        title: '评分',
+        values: _safeRangeValues(range.min ?? 0, range.max ?? 10, 0, 10),
+        min: 0,
+        max: 10,
+        decimals: 1,
+        onChanged: (value) => setState(() {
           _draft = _draft.copyWith(
-            rankRange: SearchIntRange(
-              min: value.start.round(),
-              max: value.end.round(),
-            ),
+            scoreRange: SearchDoubleRange(min: value.start, max: value.end),
           );
-        });
-      },
-    );
-  }
+        }),
+      );
+
+  Widget _buildRankRangeSlider(SearchIntRange range) => _rangeEditor(
+        title: '排名',
+        values: _safeRangeValues(
+          (range.min ?? 1).toDouble(),
+          (range.max ?? 10000).toDouble(),
+          1,
+          10000,
+        ),
+        min: 1,
+        max: 10000,
+        decimals: 0,
+        onChanged: (value) => setState(() {
+          _draft = _draft.copyWith(
+            rankRange: SearchIntRange(min: value.start.round(), max: value.end.round()),
+          );
+        }),
+      );
 
   InputDecoration _fieldDecoration(String label) => InputDecoration(
         labelText: label,
@@ -348,7 +369,6 @@ class _SearchFilterSheetState extends State<_SearchFilterSheet> {
                   ),
                   if (_draft.scoreRange?.isValid == true) ...[
                     _buildScoreRangeSlider(_draft.scoreRange!),
-                    Text('评分 ${_draft.scoreRange!.toToken()}'),
                   ],
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
@@ -362,7 +382,6 @@ class _SearchFilterSheetState extends State<_SearchFilterSheet> {
                   ),
                   if (_draft.rankRange?.isValid == true) ...[
                     _buildRankRangeSlider(_draft.rankRange!),
-                    Text('排名 ${_draft.rankRange!.toToken()}'),
                   ],
                 ],
               ),

@@ -120,7 +120,6 @@ class _PlayerItemState extends State<PlayerItem>
   late double _danmakuBorderSize;
 
   late bool autoPlayNext;
-  late bool backgroundPlayback;
   late bool brightnessVolumeGesture;
 
   // Auto-hide delay in milliseconds.
@@ -170,7 +169,7 @@ class _PlayerItemState extends State<PlayerItem>
     // The embedded Android panel can pause while the XR scene remains visible.
     // The XR session signals actual shutdown separately.
     if (QuestTheater.enabled) return;
-    if (state == AppLifecycleState.paused && !backgroundPlayback) {
+    if (state == AppLifecycleState.paused) {
       // Suspend before awaiting pause so a later resume wins; pause alone keeps prefetching.
       final suspend = playerController.playback.setPrefetchSuspended(true);
       if (playerController.playback.mediaPlayer != null &&
@@ -367,8 +366,8 @@ class _PlayerItemState extends State<PlayerItem>
   void _initKeyboardActions() {
     keyboardActions = {
       'playorpause': () => playerController.playOrPause(),
-      'forward': handleShortcutForwardDown,
-      'rewind': handleShortcutRewind,
+      if (!QuestTheater.enabled) 'forward': handleShortcutForwardDown,
+      if (!QuestTheater.enabled) 'rewind': handleShortcutRewind,
       'next': () => handlePreNextEpisode('next'),
       'prev': () => handlePreNextEpisode('prev'),
       'volumeup': () => handleShortcutVolumeChange('up'),
@@ -386,10 +385,11 @@ class _PlayerItemState extends State<PlayerItem>
       'speeddown': () => handleSpeedChange('down'),
     };
     keyboardLongPressActions = {
-      'forward': PlayerLongPressShortcutActions(
-        onRepeat: handleShortcutForwardRepeat,
-        onRelease: handleShortcutForwardUp,
-      ),
+      if (!QuestTheater.enabled)
+        'forward': PlayerLongPressShortcutActions(
+          onRepeat: handleShortcutForwardRepeat,
+          onRelease: handleShortcutForwardUp,
+        ),
     };
   }
 
@@ -1057,21 +1057,15 @@ class _PlayerItemState extends State<PlayerItem>
   Future<void> handleSpeedChange(String type) async {
     try {
       final currentSpeed = playerController.playback.playerSpeed;
-      int index = defaultPlaySpeedList.indexOf(currentSpeed);
-      if (type == "up") {
-        if (index < defaultPlaySpeedList.length - 1) {
-          index++;
-          setPlaybackSpeed(defaultPlaySpeedList[index]);
-        } else {
-          KazumiDialog.showToast(message: '已达倍速上限');
-        }
-      } else if (type == "down") {
-        if (index > 0) {
-          index--;
-          setPlaybackSpeed(defaultPlaySpeedList[index]);
-        } else {
-          KazumiDialog.showToast(message: '已达倍速下限');
-        }
+      if (type != 'up' && type != 'down') return;
+      final up = type == 'up';
+      final index = up
+          ? defaultPlaySpeedList.indexWhere((speed) => speed > currentSpeed)
+          : defaultPlaySpeedList.lastIndexWhere((speed) => speed < currentSpeed);
+      if (index >= 0) {
+        setPlaybackSpeed(defaultPlaySpeedList[index]);
+      } else {
+        KazumiDialog.showToast(message: up ? '已达倍速上限' : '已达倍速下限');
       }
     } catch (e) {
       KazumiLogger().e('PlayerController: speed change failed', error: e);
@@ -1134,7 +1128,6 @@ class _PlayerItemState extends State<PlayerItem>
   }
 
   bool _isDanmakuSourceEnabled(DanmakuEntry danmaku) {
-    if (QuestTheater.enabled && danmaku.source == 'Quest') return true;
     if (!_danmakuBiliBiliSource && danmaku.source.contains('BiliBili')) {
       return false;
     }
@@ -1428,7 +1421,7 @@ class _PlayerItemState extends State<PlayerItem>
     webDavEnable = GStorage.getSetting(SettingsKeys.webDavEnable);
     webDavEnableHistory = GStorage.getSetting(SettingsKeys.webDavEnableHistory);
     playerController.danmaku.setDanmakuEnabled(
-      playerController.danmaku.enabledByDefault,
+      GStorage.getSetting(SettingsKeys.danmakuEnabledByDefault),
     );
     _border = GStorage.getSetting(SettingsKeys.danmakuBorder);
     _opacity = GStorage.getSetting(SettingsKeys.danmakuOpacity);
@@ -1451,7 +1444,6 @@ class _PlayerItemState extends State<PlayerItem>
     _danmakuUseSystemFont = GStorage.getSetting(SettingsKeys.useSystemFont);
     _danmakuBorderSize = GStorage.getSetting(SettingsKeys.danmakuBorderSize);
     autoPlayNext = GStorage.getSetting(SettingsKeys.autoPlayNext);
-    backgroundPlayback = GStorage.getSetting(SettingsKeys.backgroundPlayback);
     brightnessVolumeGesture = GStorage.getSetting(
       SettingsKeys.brightnessVolumeGesture,
     );

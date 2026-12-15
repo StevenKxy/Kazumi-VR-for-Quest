@@ -10,7 +10,6 @@ import 'package:kazumi/bean/settings/color_type.dart';
 import 'package:kazumi/bean/settings/settings_detail_scaffold.dart';
 import 'package:kazumi/bean/settings/settings_dropdown_tile.dart';
 import 'package:kazumi/bean/settings/settings_list.dart';
-import 'package:kazumi/utils/theme.dart';
 
 class ThemeSettingsPage extends StatefulWidget {
   const ThemeSettingsPage({super.key});
@@ -22,7 +21,6 @@ class ThemeSettingsPage extends StatefulWidget {
 class _ThemeSettingsPageState extends State<ThemeSettingsPage> {
   late dynamic defaultThemeMode;
   late dynamic defaultThemeColor;
-  late bool oledEnhance;
   late bool useDynamicColor;
   late bool useSystemFont;
   late final ThemeProvider themeProvider;
@@ -32,7 +30,6 @@ class _ThemeSettingsPageState extends State<ThemeSettingsPage> {
     super.initState();
     defaultThemeMode = GStorage.getSetting(SettingsKeys.themeMode);
     defaultThemeColor = GStorage.getSetting(SettingsKeys.themeColor);
-    oledEnhance = GStorage.getSetting(SettingsKeys.oledEnhance);
     useDynamicColor = GStorage.getSetting(SettingsKeys.useDynamicColor);
     useSystemFont = GStorage.getSetting(SettingsKeys.useSystemFont);
     themeProvider = context.read<ThemeProvider>();
@@ -48,7 +45,6 @@ class _ThemeSettingsPageState extends State<ThemeSettingsPage> {
       sliderTheme: sliderTheme2024,
       pageTransitionsTheme: pageTransitionsTheme2024,
     );
-    var oledTheme = oledDarkTheme(defaultDarkTheme);
     themeProvider.setTheme(
       ThemeData(
         useMaterial3: true,
@@ -59,7 +55,7 @@ class _ThemeSettingsPageState extends State<ThemeSettingsPage> {
         sliderTheme: sliderTheme2024,
         pageTransitionsTheme: pageTransitionsTheme2024,
       ),
-      oledEnhance ? oledTheme : defaultDarkTheme,
+      defaultDarkTheme,
     );
     defaultThemeColor = color?.toARGB32().toRadixString(16) ?? 'default';
     GStorage.putSetting(SettingsKeys.themeColor, defaultThemeColor);
@@ -75,7 +71,6 @@ class _ThemeSettingsPageState extends State<ThemeSettingsPage> {
       sliderTheme: sliderTheme2024,
       pageTransitionsTheme: pageTransitionsTheme2024,
     );
-    var oledTheme = oledDarkTheme(defaultDarkTheme);
     themeProvider.setTheme(
       ThemeData(
         useMaterial3: true,
@@ -86,7 +81,7 @@ class _ThemeSettingsPageState extends State<ThemeSettingsPage> {
         sliderTheme: sliderTheme2024,
         pageTransitionsTheme: pageTransitionsTheme2024,
       ),
-      oledEnhance ? oledTheme : defaultDarkTheme,
+      defaultDarkTheme,
     );
     defaultThemeColor = 'default';
     GStorage.putSetting(SettingsKeys.themeColor, 'default');
@@ -106,17 +101,6 @@ class _ThemeSettingsPageState extends State<ThemeSettingsPage> {
     setState(() {
       defaultThemeMode = theme;
     });
-  }
-
-  void updateOledEnhance() {
-    dynamic color;
-    oledEnhance = GStorage.getSetting(SettingsKeys.oledEnhance);
-    if (defaultThemeColor == 'default') {
-      color = Colors.green;
-    } else {
-      color = Color(int.parse(defaultThemeColor, radix: 16));
-    }
-    setTheme(color);
   }
 
   @override
@@ -229,26 +213,6 @@ class _ThemeSettingsPageState extends State<ThemeSettingsPage> {
               ),
             ],
             bottomInfo: Text('动态配色仅支持安卓12及以上和桌面平台'),
-          ),
-          SettingsSection(
-            title: Text('显示'),
-            tiles: [
-              SettingsTile.switchTile(
-                leading: Icons.contrast_rounded,
-                onToggle: (value) async {
-                  oledEnhance = value ?? !oledEnhance;
-                  await GStorage.putSetting(
-                    SettingsKeys.oledEnhance,
-                    oledEnhance,
-                  );
-                  updateOledEnhance();
-                  setState(() {});
-                },
-                title: Text('OLED优化'),
-                description: Text('深色模式下使用纯黑背景'),
-                initialValue: oledEnhance,
-              ),
-            ],
           ),
           if (Platform.isAndroid)
             SettingsSection(

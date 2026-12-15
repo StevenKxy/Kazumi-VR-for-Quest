@@ -136,6 +136,7 @@ class _DanmakuSettingsSheetState extends State<DanmakuSettingsSheet> {
                     value: _option.opacity,
                     min: 0.1,
                     max: 1,
+                    inputScale: 100,
                     valueLabel: '${(_option.opacity * 100).round()}%',
                     onChanged: (value) {
                       _applyOption(_option.copyWith(opacity: value));
@@ -148,7 +149,8 @@ class _DanmakuSettingsSheetState extends State<DanmakuSettingsSheet> {
                     value: _option.area,
                     min: 0,
                     max: 1,
-                    divisions: 8,
+                    divisions: 100,
+                    inputScale: 100,
                     valueLabel: '${(_option.area * 100).round()}%',
                     onChanged: (value) {
                       _applyOption(_option.copyWith(area: value));
@@ -162,6 +164,7 @@ class _DanmakuSettingsSheetState extends State<DanmakuSettingsSheet> {
                     min: 0,
                     max: 3,
                     divisions: 30,
+                    decimals: 1,
                     valueLabel: _option.lineHeight.toStringAsFixed(1),
                     onChanged: (value) {
                       final lineHeight = double.parse(value.toStringAsFixed(1));

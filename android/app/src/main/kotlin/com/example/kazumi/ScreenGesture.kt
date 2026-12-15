@@ -9,15 +9,19 @@ import com.meta.spatial.core.Pose
 import com.meta.spatial.core.Quaternion
 import com.meta.spatial.core.Query
 import com.meta.spatial.core.SystemBase
-import com.meta.spatial.core.SystemDependencies
-import com.meta.spatial.core.SystemDependencyConfig
 import com.meta.spatial.core.Vector3
 import com.meta.spatial.runtime.ButtonBits
 import com.meta.spatial.toolkit.AvatarAttachment
 import com.meta.spatial.toolkit.Controller
 import com.meta.spatial.toolkit.Transform
-import com.meta.spatial.vr.InputSystem
+import com.meta.spatial.runtime.PointerEvent
+import com.meta.spatial.runtime.PointerEventType
+import com.meta.spatial.runtime.SemanticType
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sign
@@ -26,15 +30,44 @@ private val interior = 0 to 0
 // A 6 x 6 m screen grabbed at one corner can extend a full diagonal
 // beyond the 12 m grab point. Keep the SDK and the handle hit test in sync.
 internal const val PANEL_RAY_LIMIT = 22f
+internal const val SCREEN_ARC = .8f
 val panelButtons = ButtonBits.ButtonTriggerL or ButtonBits.ButtonTriggerR or ButtonBits.ButtonA
 
-data class ScreenFrame(val pose: Pose, val width: Float, val height: Float) {
+data class ScreenFrame(val pose: Pose, val width: Float, val height: Float, val curved: Boolean = false) {
     val aspect get() = width / height
+    // The logical pose is the middle pixel. Spatial's cylinder mesh and layer
+    // are both anchored at the axis, one radius behind that pixel in local Z.
+    fun layerPose(): Pose = if (!curved) pose
+        else Pose(pose * Vector3(0f, 0f, -width / SCREEN_ARC), pose.q)
+
+    fun pointAt(x: Float, y: Float): Vector3 {
+        if (!curved) return Vector3(x, y, 0f)
+        val radius = width / SCREEN_ARC
+        val angle = x / radius
+        return Vector3(radius * sin(angle), y, radius * (cos(angle) - 1f))
+    }
 
     // Work in the panel plane, including the space just outside the XR collider.
     fun intersect(ray: Pose): Vector3? {
         val local = pose.inverse() * ray
         val direction = local.forward()
+        if (curved) {
+            // The center of the screen is tangent to z = 0. Unwrap arc length
+            // into the same texture coordinates used by the flat panel.
+            val radius = width / SCREEN_ARC
+            val x = local.t.x
+            val z = local.t.z + radius
+            val a = direction.x * direction.x + direction.z * direction.z
+            val b = x * direction.x + z * direction.z
+            val discriminant = b * b - a * (x * x + z * z - radius * radius)
+            if (a < .0001f || discriminant < 0f) return null
+            val distance = (sqrt(discriminant) - b) / a
+            if (distance !in .01f..PANEL_RAY_LIMIT) return null
+            val point = local.t + direction * distance
+            val angle = atan2(point.x, point.z + radius)
+            if (abs(angle) > 1.57f) return null
+            return Vector3(angle * radius, point.y, 0f)
+        }
         if (abs(direction.z) < .01f) return null
         val distance = -local.t.z / direction.z
         if (distance !in .01f..PANEL_RAY_LIMIT) return null
@@ -63,22 +96,53 @@ data class ScreenFrame(val pose: Pose, val width: Float, val height: Float) {
         if (w > h * 5) w = h * 5
         else if (h > w * 5) h = w * 5
         val offset = Vector3(x * (w - width) / 2, y * (h - height) / 2, 0f)
-        return ScreenFrame(Pose(pose * offset, pose.q), w, h)
+        return copy(pose = Pose(pose * offset, pose.q), width = w, height = h)
     }
 }
 
 private data class Hit(
     val panel: Entity, val frame: ScreenFrame, val local: Vector3, val edge: Pair<Int, Int>,
-)
+) {
+    val world get() = frame.pose * frame.pointAt(local.x, local.y)
+}
 
 private class Grab(val owner: Entity, val controller: Pose, val hit: Hit, val button: Int) {
     val frame = hit.frame
     val target = hit.panel
-    val point = frame.pose * hit.local
+    val point = hit.world
     var lastUpdate = SystemClock.uptimeMillis()
     var depth = 0f
     var scale = 1f
     var preview: ScreenFrame? = null
+}
+
+// Project every move onto the original surface, even after crossing a panel
+// boundary. A ray parallel to the surface keeps the last valid position.
+private class PanelTouch(val owner: Entity, val hit: Hit, val started: Long) {
+    var point = hit.local
+    var sentDown = false
+
+    fun dispatch(theater: TheaterActivity, action: Int, now: Long) {
+        val x = .5f + point.x / hit.frame.width
+        val y = .5f - point.y / hit.frame.height
+        theater.touch(hit.panel, action, x, y, started, now, owner.id.toInt())
+    }
+
+    fun move(theater: TheaterActivity, ray: Pose, released: Boolean) {
+        val now = SystemClock.uptimeMillis()
+        // Allow the grip and face buttons to settle before starting a touch.
+        if (!sentDown) {
+            if (!released && now - started < 65) return
+            dispatch(theater, MotionEvent.ACTION_DOWN, started)
+            sentDown = true
+        }
+        val next = hit.frame.intersect(ray)
+        if (next != null && next != point) {
+            point = next
+            dispatch(theater, MotionEvent.ACTION_MOVE, now)
+        }
+        if (released) dispatch(theater, MotionEvent.ACTION_UP, now)
+    }
 }
 
 /** One controller owns the gesture until release, even outside the panel. */
@@ -88,28 +152,81 @@ class ScreenGesture(
     private val library: Entity,
 ) : SystemBase() {
     private var grab: Grab? = null
+    private var touch: PanelTouch? = null
+    private var backTarget: Entity? = null
+    private val shortcut = EnvironmentShortcut()
     val adjustingMain get() = grab?.target == library
     private val grip = ButtonBits.ButtonSqueezeL or ButtonBits.ButtonSqueezeR
     private val controllers = Query.where { has(Controller.id, Transform.id) }.build()
     private var heldDirections = 0
     private val recenterClick = StickDoubleClick()
-    private val scroll = SideScroll(theater)
+    private val scroll = PanelScroll(theater, library)
+    private val leftStick = StickMotion()
+    private val rightStick = StickMotion()
+    // ISDK publishes scroll input in EARLY, before this NORMAL system runs.
+    private val xrScroll = mutableMapOf<Entity, StickMotion.Offset>()
+    private val loggedSpeeds = BooleanArray(4)
+
+    fun onPointer(event: PointerEvent) {
+        if (event.semanticType != SemanticType.Scroll.id) return
+        if (event.type == PointerEventType.Unselect.id ||
+            event.type == PointerEventType.Unhover.id || event.type == PointerEventType.Cancel.id) {
+            xrScroll.remove(event.source)
+            return
+        }
+        val axes = event.scrollInfo
+        val motion = StickMotion.speed(axes.x, axes.y)
+        xrScroll[event.source] = motion
+        if (motion != StickMotion.neutral) {
+            val band = (4 * max(abs(axes.x), abs(axes.y))).toInt().coerceIn(0, 3)
+            if (!loggedSpeeds[band]) {
+                loggedSpeeds[band] = true
+                Log.i("KazumiVR", "Interaction SDK thumbstick x=${axes.x} y=${axes.y}, speed=$motion")
+            }
+        }
+    }
+    private var loggedAnalog = false
+    private var waitForStickRelease = false
     private val triggers = TriggerPressure()
 
-    fun readAxes(event: MotionEvent) = triggers.read(event)
-
-    override fun getDependencies() = SystemDependencies(
-        mustRunBefore = mutableSetOf(SystemDependencyConfig(InputSystem::class)),
-    )
+    fun readAxes(event: MotionEvent) {
+        if (!event.isFromSource(InputDevice.SOURCE_JOYSTICK) ||
+            event.actionMasked != MotionEvent.ACTION_MOVE) return
+        triggers.read(event)
+        leftStick.sample(event.getAxisValue(MotionEvent.AXIS_X), -event.getAxisValue(MotionEvent.AXIS_Y))
+        val rx = event.getAxisValue(MotionEvent.AXIS_RX)
+        val ry = event.getAxisValue(MotionEvent.AXIS_RY)
+        rightStick.sample(
+            if (rx != 0f) rx else event.getAxisValue(MotionEvent.AXIS_Z),
+            if (ry != 0f) -ry else -event.getAxisValue(MotionEvent.AXIS_RZ),
+        )
+        if (!loggedAnalog && (leftStick.active || rightStick.active)) {
+            loggedAnalog = true
+            Log.i("KazumiVR", "Analog thumbstick motion available")
+        }
+    }
 
     fun cancel() {
+        cancelTouch()
+        shortcut.reset()
+        backTarget = null
         grab = null
         heldDirections = 0
         recenterClick.reset()
         triggers.reset()
+        leftStick.reset()
+        rightStick.reset()
+        xrScroll.clear()
+        waitForStickRelease = false
         scroll.finish(cancel = true)
         theater.guide(null)
         theater.blockPanelInput(false)
+    }
+
+    private fun cancelTouch() {
+        val active = touch ?: return
+        touch = null
+        if (active.sentDown) active.dispatch(theater, MotionEvent.ACTION_CANCEL, SystemClock.uptimeMillis())
     }
 
     private fun hit(panel: Entity, pose: Pose): Hit? {
@@ -120,7 +237,7 @@ class ScreenGesture(
     }
 
     private fun target(pose: Pose): Hit? {
-        fun distance(hit: Hit) = (hit.frame.pose * hit.local - pose.t).length()
+        fun distance(hit: Hit) = (hit.world - pose.t).length()
         var nearest = hit(library, pose)
         for (panel in theater.sidePanels) {
             if (!theater.isVisible(panel)) continue
@@ -138,11 +255,14 @@ class ScreenGesture(
     override fun execute() {
         var hover: Hit? = null
         var scrolling: Hit? = null
-        var scrollButtons = 0
+        var scrollDevice = 0
+        var scrollMotion = StickMotion.neutral
         var allButtons = 0
         var changedButtons = 0
         var tracked = false
+        var touchTracked = false
         var back: Hit? = null
+        var releasedBack: Entity? = null
         for (source in Query.eval(controllers)) {
             val controller = source.getComponent<Controller>()
             if (!controller.isActive) continue
@@ -150,9 +270,38 @@ class ScreenGesture(
             val buttons = controller.buttonState
             allButtons = allButtons or buttons
             changedButtons = changedButtons or controller.changedButtons
+            val down = buttons and controller.changedButtons
+            if (shortcut.update(buttons)) theater.toggleEnvironment()
+            if (shortcut.consuming) {
+                cancelTouch()
+                backTarget = null
+                grab = null
+                continue
+            }
+            if (buttons and grip != 0) {
+                cancelTouch()
+                backTarget = null
+            }
+            if (controller.changedButtons and ButtonBits.ButtonB != 0 && buttons and ButtonBits.ButtonB == 0) {
+                releasedBack = backTarget
+                backTarget = null
+            }
             val held = grab
             if (held != null && held.owner != source) continue
             val pose = source.getComponent<Transform>().transform
+            val pressed = touch
+            if (pressed != null) {
+                if (pressed.owner != source) continue
+                touchTracked = true
+                if (!theater.isVisible(pressed.hit.panel) || buttons and ButtonBits.ButtonB != 0) {
+                    cancelTouch()
+                } else {
+                    val released = buttons and panelButtons == 0
+                    pressed.move(theater, pose, released)
+                    if (released) touch = null
+                }
+                continue
+            }
             if (held != null) {
                 tracked = true
                 if (!theater.isVisible(held.target)) {
@@ -160,39 +309,70 @@ class ScreenGesture(
                 } else if (buttons and held.button == 0) {
                     held.preview?.let { theater.updateFrame(held.target, it) }
                     grab = null
-                } else {
+                } else if (held.button and grip == 0 || buttons and (panelButtons or ButtonBits.ButtonB) == 0) {
                     update(held, pose, buttons)
                 }
                 continue
             }
-            val down = buttons and controller.changedButtons
             if (down and (grip or panelButtons) != 0) theater.finishMovieResize()
             val hit = target(pose) ?: continue
+            if (buttons and ButtonBits.ButtonB != 0) {
+                if (down and ButtonBits.ButtonB != 0 && buttons and (panelButtons or grip) == 0) back = hit
+                continue
+            }
+            if (theater.previewing && hit.panel == library) continue
             val moving = down and grip != 0
             if (moving || (hit.edge != interior && down and panelButtons != 0)) {
                 val button = down and (if (moving) grip else panelButtons)
+                theater.undock(hit.panel)
                 grab = Grab(source, pose.copy(), hit, button)
                 tracked = true
                 continue
             }
-            if (down and ButtonBits.ButtonB != 0) back = hit
+            if (down and panelButtons != 0 && buttons and grip == 0) {
+                scroll.finish(cancel = true)
+                touch = PanelTouch(source, hit, SystemClock.uptimeMillis())
+                touchTracked = true
+                continue
+            }
             if (hit.edge != interior) hover = hit
-            if (hit.panel != library && buttons and stickDirections != 0 && hit.edge == interior) {
-                scrolling = hit
-                scrollButtons = buttons
+            if (hit.edge == interior && (xrScroll.containsKey(source) || buttons and stickDirections != 0 ||
+                    leftStick.active || rightStick.active)) {
+                val axes = if (source.hasComponent<AvatarAttachment>()) {
+                    when (source.getComponent<AvatarAttachment>().type) {
+                        "left_controller" -> leftStick
+                        "right_controller" -> rightStick
+                        else -> null
+                    }
+                } else null
+                val motion = if (axes?.active == true) axes.motion(buttons)
+                    else xrScroll[source] ?: axes?.motion(buttons) ?: StickMotion.digital(buttons)
+                if (motion != StickMotion.neutral) {
+                    scrolling = hit
+                    scrollMotion = motion
+                    scrollDevice = source.id.toInt()
+                }
             }
         }
         if (!tracked) grab = null
+        if (!touchTracked) cancelTouch()
+        shortcut.endFrame(allButtons)
         val held = grab
         // Release touches and back immediately. Only a direction carried over
         // from adjustment stays muted, until that direction is released.
-        val adjusting = held != null || allButtons and grip != 0
+        val adjusting = held != null || allButtons and grip != 0 || shortcut.consuming
         // Recenter also works when neither ray hits a panel.
-        if (recenterClick.update(allButtons, changedButtons, adjusting, SystemClock.uptimeMillis())) {
+        val stickMoved = leftStick.active || rightStick.active || xrScroll.values.any { it != StickMotion.neutral }
+        // ISDK produces a Move event per hover frame. Never carry motion
+        // over a lost ray, a different panel, or a disconnected controller.
+        xrScroll.clear()
+        if (recenterClick.update(allButtons, changedButtons, adjusting || stickMoved, SystemClock.uptimeMillis())) {
             theater.requestRecenter()
         }
         heldDirections = if (adjusting) allButtons and stickDirections else heldDirections and allButtons
-        theater.blockPanelInput(adjusting, heldDirections != 0)
+        waitForStickRelease = stickMoved && (adjusting || waitForStickRelease)
+        val muted = adjusting || heldDirections != 0 || waitForStickRelease
+        theater.blockPanelInput(adjusting, muted)
         if (held != null) {
             scroll.finish(cancel = true)
             if (held.button and grip != 0) theater.guide(null)
@@ -201,12 +381,12 @@ class ScreenGesture(
             return
         }
         theater.guide(hover?.frame, hover?.edge ?: interior)
-        if (!adjusting && back != null) theater.back(back.panel)
-        val directions = scrollButtons and stickDirections and heldDirections.inv()
-        if (adjusting || scrolling == null || directions == 0 || allButtons and panelButtons != 0 || back != null) {
-            scroll.finish(cancel = adjusting || back != null)
+        if (!adjusting && back != null) backTarget = back.panel
+        if (!adjusting && releasedBack != null && theater.isVisible(releasedBack)) theater.back(releasedBack)
+        if (muted || scrolling == null || allButtons and panelButtons != 0 || back != null) {
+            scroll.finish(cancel = muted || back != null)
         } else {
-            scroll.move(scrolling, directions)
+            scroll.move(scrolling, scrollMotion, scrollDevice)
         }
     }
 
@@ -254,37 +434,41 @@ class ScreenGesture(
         val moved = Pose(rotated.t + offset + pose.forward() * held.depth, rotated.q)
         val w = start.width * held.scale
         val h = start.height * held.scale
-        theater.updateFrame(held.target, ScreenFrame(moved, w, h))
+        theater.updateFrame(held.target, start.copy(pose = moved, width = w, height = h))
     }
 }
 
-// The side panel receives pixels rather than Android scroll widgets. Translate
-// stick input into a single drag on its own Flutter hit path, including tabs.
-private class SideScroll(private val theater: TheaterActivity) {
+// Use the same stick travel for Android wheel events and Flutter side drags.
+private class PanelScroll(private val theater: TheaterActivity, private val library: Entity) {
     private var panel: Entity? = null
     private var last = 0L
     private var x = 0f
     private var y = 0f
+    private var travel = 0f
 
-    fun move(hit: Hit, buttons: Int) {
+    fun move(hit: Hit, motion: StickMotion.Offset, device: Int) {
         val now = SystemClock.uptimeMillis()
         if (panel != hit.panel) finish(cancel = true)
-        if (now - last < 32) return
+        if (now - last < (if (hit.panel == library) 14 else 26)) return
         val first = last == 0L
-        if (first) {
+        if (first || hit.panel == library) {
             panel = hit.panel
+            travel = 0f
             x = .5f + hit.local.x / hit.frame.width
             y = .5f - hit.local.y / hit.frame.height
-            theater.sidePointer(hit.panel, 0, x, y, now - 1)
+            if (hit.panel != library) theater.sidePointer(hit.panel, 0, x, y, now - 1)
         }
-        val step = if (first) .085f else (now - last).coerceAtMost(60) * .00125f
+        val seconds = (if (first) 16L else (now - last).coerceAtMost(50)) / 1000f
         last = now
-        when {
-            buttons and (ButtonBits.ButtonThumbLU or ButtonBits.ButtonThumbRU) != 0 -> y += step
-            buttons and (ButtonBits.ButtonThumbLD or ButtonBits.ButtonThumbRD) != 0 -> y -= step
-            buttons and (ButtonBits.ButtonThumbLL or ButtonBits.ButtonThumbRL) != 0 -> x += step
-            buttons and (ButtonBits.ButtonThumbLR or ButtonBits.ButtonThumbRR) != 0 -> x -= step
+        if (hit.panel == library) {
+            val step = seconds * 10f
+            theater.scrollMain(x, y, motion.x * step, motion.y * step, now, device)
+            return
         }
+        val step = seconds * .85f
+        travel += step * max(abs(motion.x), abs(motion.y))
+        x -= motion.x * step
+        y += motion.y * step
         theater.sidePointer(hit.panel, 2, x, y, now)
     }
 
@@ -292,20 +476,21 @@ private class SideScroll(private val theater: TheaterActivity) {
         val target = panel ?: return
         panel = null
         last = 0L
-        theater.sidePointer(target, if (cancel) 3 else 1, x, y, SystemClock.uptimeMillis())
+        if (target == library) return
+        // A nudge below Flutter's drag slop must never click the item underneath.
+        val action = if (cancel || travel < .07f) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP
+        theater.sidePointer(target, action, x, y, SystemClock.uptimeMillis())
     }
 }
 
 // Spatial's simple controller reports digital clicks. When Android also supplies
-// trigger axes, merge both signals before InputSystem so a full pull clicks once.
+// trigger axes, merge both signals so a full pull clicks once.
 private class TriggerPressure {
     private var pressed = 0
     private var previous = 0
     private var logged = false
 
     fun read(event: MotionEvent) {
-        if (!event.isFromSource(InputDevice.SOURCE_JOYSTICK) ||
-            event.actionMasked != MotionEvent.ACTION_MOVE) return
         fun sample(axis: Int, bit: Int) {
             val value = event.getAxisValue(axis)
             val threshold = if (pressed and bit == 0) .16f else .08f

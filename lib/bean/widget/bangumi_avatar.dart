@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:kazumi/services/platform/quest_theater.dart';
 import 'package:kazumi/services/logging/logger.dart';
 
 class BangumiAvatar extends StatelessWidget {
@@ -16,6 +17,20 @@ class BangumiAvatar extends StatelessWidget {
   Widget build(BuildContext context) {
     if (imageUrl.isEmpty) return _fallback();
 
+    if (QuestTheater.enabled) {
+      final diameter = (radius ?? 20) * 2;
+      final pixels = (diameter * 2).ceil();
+      return ClipOval(
+        child: Image(
+          image: ResizeImage(CachedNetworkImageProvider(imageUrl), width: pixels, height: pixels),
+          width: diameter,
+          height: diameter,
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.low,
+          errorBuilder: (_, _, _) => _fallback(),
+        ),
+      );
+    }
     return CachedNetworkImage(
       imageUrl: imageUrl,
       fadeInDuration: const Duration(milliseconds: 120),

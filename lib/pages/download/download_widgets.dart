@@ -14,6 +14,7 @@ class DownloadRecordCard extends StatelessWidget {
   const DownloadRecordCard({
     super.key,
     required this.record,
+    this.sourceLabel,
     required this.expanded,
     required this.onToggle,
     this.onResumeAll,
@@ -23,6 +24,7 @@ class DownloadRecordCard extends StatelessWidget {
   });
 
   final DownloadRecord record;
+  final String? sourceLabel;
   final bool expanded;
   final VoidCallback onToggle;
   final VoidCallback? onResumeAll;
@@ -110,7 +112,7 @@ class DownloadRecordCard extends StatelessWidget {
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             RuleTag(
-                              label: record.pluginName,
+                              label: sourceLabel ?? record.pluginName,
                               background: colorScheme.secondaryContainer,
                               foreground: colorScheme.onSecondaryContainer,
                             ),

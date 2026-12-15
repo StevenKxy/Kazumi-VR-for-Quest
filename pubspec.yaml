@@ -1,7 +1,7 @@
 name: kazumi
 description: "Kazumi VR for Meta Quest."
 publish_to: "none"
-version: 2.5.0+20500
+version: 0.0.1+20501
 
 environment:
   sdk: ">=3.10.0 <4.0.0"
@@ -35,7 +35,6 @@ dependencies:
   audio_service: ^0.18.15
   audio_session: ^0.2.2
   dynamic_color: ^1.9.0
-  flutter_displaymode: ^0.7.0
 
   url_launcher: ^6.3.0
   xpath_selector: ^3.0.2
@@ -99,7 +98,17 @@ flutter_launcher_icons:
 flutter:
   uses-material-design: true
   assets:
-    - assets/quest_danmaku.json
+    - assets/readme/01_trigger_a.gif
+    - assets/readme/02_thumbstick_double.gif
+    - assets/readme/03_b_button.gif
+    - assets/readme/04_window_rotation.gif
+    - assets/readme/05_screen_distance.gif
+    - assets/readme/06_uniform_scale.gif
+    - assets/readme/07_free_resize.gif
+    - assets/readme/08_yaw.gif
+    - assets/readme/09_pitch.gif
+    - assets/readme/10_floating_windows.gif
+    - assets/readme/11_floating_danmaku.gif
     - assets/quest_panorama/
     - assets/images/danmaku_off.svg
     - assets/images/danmaku_setting.svg

@@ -75,12 +75,18 @@ class _QuestSidePanelState extends State<QuestSidePanel> {
   }
 
   final _id = ++_nextId;
+  late final _frames = BasicMessageChannel<ByteData>(
+    'com.kazumi.vr/side/frame/$_id',
+    const BinaryCodec(),
+  );
+  late final Future<void> _opened;
   final _key = GlobalKey();
   final _navigator = GlobalKey<NavigatorState>();
   double _aspectRatio = 0.75;
   Timer? _timer;
   bool _capturing = false;
   bool _dirty = false;
+  Timer? _scrollIdle;
   final _sinceFrame = Stopwatch();
   BoxHitTestResult? _hit;
   Offset _position = Offset.zero;
@@ -94,7 +100,7 @@ class _QuestSidePanelState extends State<QuestSidePanel> {
     super.initState();
     if (_windows.isEmpty) _channel.setMethodCallHandler(_dispatch);
     _windows[_id] = this;
-    unawaited(_channel.invokeMethod<void>('open', _id));
+    _opened = _channel.invokeMethod<void>('open', _id);
   }
 
   // A retained panel costs nothing while the video behind it keeps playing.
@@ -103,8 +109,9 @@ class _QuestSidePanelState extends State<QuestSidePanel> {
     if (!mounted) return;
     _dirty = true;
     if (_capturing || _timer != null) return;
+    final interval = _scrollIdle == null ? 42 : 28;
     final delay = _sinceFrame.isRunning
-        ? (42 - _sinceFrame.elapsedMilliseconds).clamp(0, 42)
+        ? (interval - _sinceFrame.elapsedMilliseconds).clamp(0, interval)
         : 0;
     _timer = Timer(Duration(milliseconds: delay), _capture);
   }
@@ -119,18 +126,20 @@ class _QuestSidePanelState extends State<QuestSidePanel> {
       ..reset()
       ..start();
     try {
-      final image = await boundary.toImage(pixelRatio: 2.0);
+      // Reduce GPU readback and channel traffic during a scroll. Always
+      // repaint at full resolution when the last scrolling list settles.
+      final image = await boundary.toImage(
+        pixelRatio: _scrollIdle == null ? 2.0 : 1.0,
+      );
       final ByteData? pixels;
       try {
         pixels = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
       } finally {
         image.dispose();
       }
+      await _opened;
       if (!mounted || pixels == null) return;
-      await _channel.invokeMethod<void>('frame', [
-        _id,
-        pixels.buffer.asUint8List(),
-      ]);
+      await _frames.send(pixels);
     } finally {
       _capturing = false;
       if (_dirty) _scheduleCapture();
@@ -228,6 +237,7 @@ class _QuestSidePanelState extends State<QuestSidePanel> {
   @override
   void dispose() {
     _timer?.cancel();
+    _scrollIdle?.cancel();
     _cancel();
     _windows.remove(_id);
     if (_windows.isEmpty) _channel.setMethodCallHandler(null);
@@ -251,11 +261,21 @@ class _QuestSidePanelState extends State<QuestSidePanel> {
             aspectRatio: _aspectRatio,
             contentScale: .875,
             child: Material(
-              child: Navigator(
-                key: _navigator,
-                requestFocus: false,
-                onGenerateRoute: (_) =>
-                    MaterialPageRoute(builder: widget.builder),
+              child: NotificationListener<ScrollUpdateNotification>(
+                onNotification: (notification) {
+                  _scrollIdle?.cancel();
+                  _scrollIdle = Timer(const Duration(milliseconds: 120), () {
+                    _scrollIdle = null;
+                    _scheduleCapture();
+                  });
+                  return false;
+                },
+                child: Navigator(
+                  key: _navigator,
+                  requestFocus: false,
+                  onGenerateRoute: (_) =>
+                      MaterialPageRoute(builder: widget.builder),
+                ),
               ),
             ),
           ),
