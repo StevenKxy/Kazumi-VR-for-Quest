@@ -1,6 +1,9 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:canvas_danmaku/canvas_danmaku.dart';
+import 'package:flutter/services.dart';
+import 'package:kazumi/services/platform/quest_danmaku.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -66,6 +69,39 @@ void main() {
     DioFactory.reset();
     QuestTheater.enabled = false;
     await GStorage.putSetting(SettingsKeys.danmakuTimeOffset, 0.0);
+  });
+
+  testWidgets('Quest forwards style and drops queued bullets on clear', (
+    tester,
+  ) async {
+    final calls = <MethodCall>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(QuestTheater.channel, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(QuestTheater.channel, null),
+    );
+    final native = QuestDanmaku(DanmakuOption(strokeWidth: 2, fontWeight: 6));
+    final controller = native.controller;
+    expect(calls.single.arguments['stroke'], closeTo(3.6, .001));
+    expect(calls.single.arguments['weight'], 600);
+    controller.addDanmaku(DanmakuContentItem('旧'));
+    controller.clear();
+    await tester.pump();
+    expect(calls.last.method, 'clear');
+    controller.updateOption(
+      controller.option.copyWith(strokeWidth: 0, hideTop: true),
+    );
+    expect(calls.last.arguments['stroke'], 0);
+    controller.addDanmaku(DanmakuContentItem('隐藏', type: DanmakuItemType.top));
+    controller.addDanmaku(DanmakuContentItem('一'));
+    controller.addDanmaku(DanmakuContentItem('二'));
+    await tester.pump();
+    expect(calls.where((c) => c.method == 'bullets'), hasLength(1));
+    expect((calls.last.arguments as List).map((e) => e['text']), ['一', '二']);
+    native.dispose();
   });
 
   testWidgets(

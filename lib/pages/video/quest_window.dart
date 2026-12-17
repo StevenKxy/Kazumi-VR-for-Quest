@@ -7,11 +7,13 @@ class QuestWindow extends StatelessWidget {
     super.key,
     required this.aspectRatio,
     this.contentScale = 1.0,
+    this.borderRadius = const BorderRadius.all(Radius.circular(20)),
     required this.child,
   });
 
   final double aspectRatio;
   final double contentScale;
+  final BorderRadius borderRadius;
   final Widget child;
 
   @override
@@ -25,10 +27,7 @@ class QuestWindow extends StatelessWidget {
           size: size,
           child: MediaQuery(
             data: MediaQuery.of(context).copyWith(size: size),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(20),
-              child: child,
-            ),
+            child: ClipRRect(borderRadius: borderRadius, child: child),
           ),
         ),
       ),

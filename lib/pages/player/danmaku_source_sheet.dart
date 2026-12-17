@@ -31,7 +31,7 @@ Future<void> showDanmakuSourceSheet(
   required PlayerDanmakuController danmakuController,
   required VoidCallback onBeforeApply,
 }) async {
-  Widget buildSheet(BuildContext _) => _DanmakuSourceSheet(
+  Widget buildSheet(BuildContext _) => DanmakuSourceSheet(
         bangumiId: bangumiId,
         initialKeyword: initialKeyword,
         danmakuController: danmakuController,
@@ -78,30 +78,41 @@ Future<void> showDanmakuSourceSheet(
 
 enum _SourceStep { search, anime, episode }
 
-class _DanmakuSourceSheet extends StatefulWidget {
-  const _DanmakuSourceSheet({
+class DanmakuSourceSheet extends StatefulWidget {
+  const DanmakuSourceSheet({
+    super.key,
+    this.onClose,
     required this.bangumiId,
     required this.initialKeyword,
     required this.danmakuController,
     required this.onBeforeApply,
   });
 
+  final VoidCallback? onClose;
   final int bangumiId;
   final String initialKeyword;
   final PlayerDanmakuController danmakuController;
   final VoidCallback onBeforeApply;
 
   @override
-  State<_DanmakuSourceSheet> createState() => _DanmakuSourceSheetState();
+  State<DanmakuSourceSheet> createState() => _DanmakuSourceSheetState();
 }
 
-class _DanmakuSourceSheetState extends State<_DanmakuSourceSheet> {
+class _DanmakuSourceSheetState extends State<DanmakuSourceSheet> {
   late final _keywordController =
       TextEditingController(text: widget.initialKeyword);
   final _episodeSearchController = TextEditingController();
   final _episodeJumpController = TextEditingController();
   final _episodeScrollController = ScrollController();
   late final List<String> _recentKeywords;
+
+  void _close() {
+    if (widget.onClose != null) {
+      widget.onClose!();
+    } else {
+      KazumiDialog.dismiss(context: context);
+    }
+  }
 
   String get _historyKey => 'danmakuSearchHistory_${widget.bangumiId}';
 
@@ -214,7 +225,7 @@ class _DanmakuSourceSheetState extends State<_DanmakuSourceSheet> {
           .getDanDanmakuByEpisodeID(episode.episodeId);
       if (!mounted) return;
       widget.danmakuController.setDanmakuEnabled(hasDanmakus);
-      KazumiDialog.dismiss(context: context);
+      _close();
       KazumiDialog.showToast(
         message: hasDanmakus ? '已切换弹幕源' : '暂无弹幕',
       );
@@ -317,7 +328,7 @@ class _DanmakuSourceSheetState extends State<_DanmakuSourceSheet> {
                 animeTitle: _animeTitle,
                 onBack:
                     _step == _SourceStep.search || _loading ? null : _goBack,
-                onClose: () => KazumiDialog.dismiss(context: context),
+                onClose: _close,
               ),
               Flexible(child: _loading ? _buildLoading() : _buildBody()),
             ],
@@ -430,7 +441,7 @@ class _DanmakuSourceSheetState extends State<_DanmakuSourceSheet> {
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 TextButton(
-                  onPressed: () => KazumiDialog.dismiss(context: context),
+                  onPressed: _close,
                   child: const Text('取消'),
                 ),
                 const SizedBox(width: 10),

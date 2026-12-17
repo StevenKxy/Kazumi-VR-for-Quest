@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:kazumi/services/platform/quest_theater.dart';
+import 'package:kazumi/services/platform/quest_danmaku.dart';
 import 'package:flutter_volume_controller/flutter_volume_controller.dart';
 import 'package:kazumi/pages/video/quest_side_panel.dart';
 import 'package:kazumi/pages/settings/danmaku/danmaku_settings_sheet.dart';
@@ -607,9 +608,6 @@ class _PlayerItemState extends State<PlayerItem>
   }
 
   void handleDanmaku() {
-    if (QuestTheater.enabled) {
-      unawaited(QuestTheater.channel.invokeMethod<void>('clear'));
-    }
     playerController.danmaku.canvasController.clear();
     if (playerController.danmaku.danmakuOn) {
       playerController.danmaku.setDanmakuEnabled(false);
@@ -902,7 +900,6 @@ class _PlayerItemState extends State<PlayerItem>
         onUpdateDanmakuSpeed: playerController.updateDanmakuSpeed,
         onTimelineOffsetChanged: () {
           playerController.danmaku.canvasController.clear();
-          unawaited(QuestTheater.channel.invokeMethod<void>('clear'));
         },
       ),
     );
@@ -1061,7 +1058,9 @@ class _PlayerItemState extends State<PlayerItem>
       final up = type == 'up';
       final index = up
           ? defaultPlaySpeedList.indexWhere((speed) => speed > currentSpeed)
-          : defaultPlaySpeedList.lastIndexWhere((speed) => speed < currentSpeed);
+          : defaultPlaySpeedList.lastIndexWhere(
+              (speed) => speed < currentSpeed,
+            );
       if (index >= 0) {
         setPlaybackSpeed(defaultPlaySpeedList[index]);
       } else {
@@ -1160,7 +1159,6 @@ class _PlayerItemState extends State<PlayerItem>
     final step = position - previous;
     if (step.abs() > _maxPlaybackStep * playerController.playback.playerSpeed) {
       if (QuestTheater.enabled) {
-        unawaited(QuestTheater.channel.invokeMethod<void>('clear'));
         _syncTheater();
       }
       _lastDanmakuPosition = position;
@@ -1185,27 +1183,6 @@ class _PlayerItemState extends State<PlayerItem>
           myController.isDanmakuBlocked(danmaku.message)) {
         continue;
       }
-      if (_floatingDanmaku) {
-        final option = playerController.danmaku.canvasController.option;
-        final type = _danmakuItemType(danmaku);
-        if ((type == DanmakuItemType.scroll && option.hideScroll) ||
-            (type == DanmakuItemType.top && option.hideTop) ||
-            (type == DanmakuItemType.bottom && option.hideBottom)) {
-          continue;
-        }
-        unawaited(
-          QuestTheater.channel.invokeMethod<void>('bullet', {
-            'text': danmaku.message,
-            'color': (_danmakuColor ? danmaku.color : Colors.white).toARGB32(),
-            'type': type.name,
-            'opacity': option.opacity,
-            'seconds': GStorage.getSetting(SettingsKeys.danmakuDuration),
-            'area': option.area,
-            'size': option.fontSize * 1.8,
-          }),
-        );
-        continue;
-      }
       playerController.danmaku.canvasController.addDanmaku(
         DanmakuContentItem(
           danmaku.message,
@@ -1223,6 +1200,35 @@ class _PlayerItemState extends State<PlayerItem>
     }
   }
 
+  QuestDanmaku? _questDanmaku;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (QuestTheater.enabled && _questDanmaku == null) {
+      final adapter = QuestDanmaku(_initialDanmakuOption());
+      _questDanmaku = adapter;
+      playerController.danmaku.canvasController = adapter.controller;
+      playerController.updateDanmakuSpeed();
+    }
+  }
+
+  DanmakuOption _initialDanmakuOption() => DanmakuOption(
+    hideTop: _hideTop,
+    hideScroll: _hideScroll,
+    hideBottom: _hideBottom,
+    area: _danmakuArea,
+    opacity: _opacity,
+    fontSize: _fontSize,
+    // Speed scaling is applied after canvas creation.
+    duration: _danmakuDuration,
+    lineHeight: _danmakuLineHeight,
+    strokeWidth: _border ? _danmakuBorderSize : 0.0,
+    fontWeight: _danmakuFontWeight,
+    massiveMode: _massiveMode,
+    fontFamily: _danmakuUseSystemFont ? null : customAppFontFamily,
+  );
+
   void _syncTheater() {
     final playback = playerController.playback;
     unawaited(
@@ -1231,7 +1237,8 @@ class _PlayerItemState extends State<PlayerItem>
         'buffering': playback.playerBuffering,
         'position': playback.playerPosition.inMilliseconds,
         'speed': playback.playerSpeed,
-        'danmaku': _floatingDanmaku && playerController.danmaku.danmakuOn,
+        'danmaku': playerController.danmaku.danmakuOn,
+        'floating': _floatingDanmaku,
         'depthPercent': GStorage.getSetting(
           SettingsKeys.questDanmakuDepthPercent,
         ),
@@ -1303,6 +1310,22 @@ class _PlayerItemState extends State<PlayerItem>
   }
 
   void showDanmakuSwitch() {
+    if (QuestTheater.enabled) {
+      _questSettings.currentState?.open(
+        QuestPanelKind.source,
+        (close) => DanmakuSourceSheet(
+          bangumiId: videoPageController.bangumiItem.id,
+          initialKeyword: videoPageController.title,
+          danmakuController: playerController.danmaku,
+          onBeforeApply: () {
+            videoPageController.cancelAutomaticDanmakuLoad();
+            playerController.danmaku.canvasController.clear();
+          },
+          onClose: close,
+        ),
+      );
+      return;
+    }
     unawaited(
       showDanmakuSourceSheet(
         context,
@@ -1315,6 +1338,16 @@ class _PlayerItemState extends State<PlayerItem>
   }
 
   void showVideoInfo() {
+    if (QuestTheater.enabled) {
+      _questSettings.currentState?.open(
+        QuestPanelKind.videoDetails,
+        (close) => VideoDetailsSheet(
+          playerController: playerController,
+          onClose: close,
+        ),
+      );
+      return;
+    }
     showVideoDetailsSheet(context, playerController: playerController);
   }
 
@@ -1359,7 +1392,6 @@ class _PlayerItemState extends State<PlayerItem>
             _syncTheater();
             if (previous == _floatingDanmaku) return;
             playerController.danmaku.canvasController.clear();
-            unawaited(QuestTheater.channel.invokeMethod<void>('clear'));
           });
     }
     _initKeyboardActions();
@@ -1464,6 +1496,7 @@ class _PlayerItemState extends State<PlayerItem>
   @override
   void dispose() {
     if (QuestTheater.enabled) {
+      _questDanmaku?.dispose();
       _danmakuModeChanges?.cancel();
       _danmakuEnabledListener?.call();
       for (final subscription in _clockSubscriptions) {
@@ -1610,34 +1643,19 @@ class _PlayerItemState extends State<PlayerItem>
                           height: double.infinity,
                         ),
                       ),
-                      Positioned.fill(
-                        child: DanmakuScreen(
-                          key: _danmuKey,
-                          createdController: (DanmakuController e) {
-                            playerController.danmaku.canvasController = e;
-                            WidgetsBinding.instance.addPostFrameCallback((_) {
-                              playerController.updateDanmakuSpeed();
-                            });
-                          },
-                          option: DanmakuOption(
-                            hideTop: _hideTop,
-                            hideScroll: _hideScroll,
-                            hideBottom: _hideBottom,
-                            area: _danmakuArea,
-                            opacity: _opacity,
-                            fontSize: _fontSize,
-                            // Speed scaling is applied after canvas creation.
-                            duration: _danmakuDuration,
-                            lineHeight: _danmakuLineHeight,
-                            strokeWidth: _border ? _danmakuBorderSize : 0.0,
-                            fontWeight: _danmakuFontWeight,
-                            massiveMode: _massiveMode,
-                            fontFamily: _danmakuUseSystemFont
-                                ? null
-                                : customAppFontFamily,
+                      if (!QuestTheater.enabled)
+                        Positioned.fill(
+                          child: DanmakuScreen(
+                            key: _danmuKey,
+                            createdController: (DanmakuController e) {
+                              playerController.danmaku.canvasController = e;
+                              WidgetsBinding.instance.addPostFrameCallback((_) {
+                                playerController.updateDanmakuSpeed();
+                              });
+                            },
+                            option: _initialDanmakuOption(),
                           ),
                         ),
-                      ),
                       Positioned.fill(
                         child: PlayerScreenshotFeedbackOverlay(
                           animation: _screenshotFeedbackAnimation,

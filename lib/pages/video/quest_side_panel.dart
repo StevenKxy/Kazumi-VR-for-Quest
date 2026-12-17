@@ -7,7 +7,14 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:kazumi/pages/video/quest_window.dart';
 
-enum QuestPanelKind { episodes, info, danmaku, resolution }
+enum QuestPanelKind {
+  episodes,
+  info,
+  danmaku,
+  resolution,
+  source,
+  videoDetails,
+}
 
 /// Keep each page and its Navigator alive until its own close button or B.
 class QuestPanelGroup extends StatefulWidget {
@@ -53,6 +60,9 @@ class QuestSidePanel extends StatefulWidget {
     required this.builder,
     required this.onClose,
   });
+
+  static bool contains(BuildContext context) =>
+      context.findAncestorWidgetOfExactType<QuestSidePanel>() != null;
 
   final WidgetBuilder builder;
   final VoidCallback onClose;
@@ -270,6 +280,8 @@ class _QuestSidePanelState extends State<QuestSidePanel> {
                   });
                   return false;
                 },
+                // Keep the host View available to text input. Dialogs and
+                // image previews explicitly use this window's Navigator.
                 child: Navigator(
                   key: _navigator,
                   requestFocus: false,

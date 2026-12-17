@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kazumi/navigation.dart';
+import 'package:kazumi/bean/dialog/dialog.dart';
 import 'package:kazumi/modules/bangumi/bangumi_relation.dart';
 import 'package:kazumi/pages/player/controller/player_super_resolution.dart';
 import 'package:kazumi/services/platform/quest_theater.dart';
@@ -12,6 +13,132 @@ import 'package:kazumi/pages/video/quest_side_panel.dart';
 import 'package:kazumi/pages/video/quest_window.dart';
 
 void main() {
+  testWidgets(
+    'side window text fields retain their Flutter view and accept input',
+    (tester) async {
+      const channel = MethodChannel('com.kazumi.vr/side');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      int? id;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'open') id = call.arguments as int;
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final controller = TextEditingController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Stack(
+            children: [
+              QuestSidePanel(
+                onClose: () {},
+                builder: (_) =>
+                    Center(child: TextField(controller: controller)),
+              ),
+            ],
+          ),
+        ),
+      );
+      final field = tester.element(find.byType(TextField));
+      expect(View.maybeOf(field), same(tester.view));
+      for (final action in [0, 1]) {
+        await messenger.handlePlatformMessage(
+          channel.name,
+          channel.codec.encodeMethodCall(
+            MethodCall('pointer', [id, action, .5, .5, 1000 + action * 50]),
+          ),
+          (data) => channel.codec.decodeEnvelope(data!),
+        );
+        await tester.pump();
+      }
+      expect(tester.testTextInput.isVisible, isTrue);
+      tester.testTextInput.enterText('测试弹幕源');
+      await tester.pump();
+      expect(controller.text, '测试弹幕源');
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'cinema screen can use square corners and restore rounded corners',
+    (tester) async {
+      Future<void> show(BorderRadius radius) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: QuestWindow(
+              aspectRatio: 16 / 9,
+              borderRadius: radius,
+              child: const ColoredBox(color: Colors.black),
+            ),
+          ),
+        );
+      }
+
+      await show(BorderRadius.zero);
+      expect(
+        tester.widget<ClipRRect>(find.byType(ClipRRect)).borderRadius,
+        BorderRadius.zero,
+      );
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: QuestWindow(
+            aspectRatio: 16 / 9,
+            child: ColoredBox(color: Colors.black),
+          ),
+        ),
+      );
+      expect(
+        tester.widget<ClipRRect>(find.byType(ClipRRect)).borderRadius,
+        BorderRadius.circular(20),
+      );
+    },
+  );
+
+  testWidgets('dialogs stay in the originating XR window', (tester) async {
+    const channel = MethodChannel('com.kazumi.vr/side');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    int? id;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'open') id = call.arguments as int;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final root = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: root,
+        home: Stack(
+          children: [
+            QuestSidePanel(
+              builder: (_) => const Text('本集评论'),
+              onClose: () => fail('B should dismiss the nested dialog first'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final context = tester.element(find.text('本集评论'));
+    final local = Navigator.of(context);
+    expect(local, isNot(same(root.currentState)));
+    final result = KazumiDialog.show<void>(
+      context: context,
+      builder: (_) => const AlertDialog(title: Text('本集预览')),
+    );
+    await tester.pumpAndSettle();
+    expect(local.canPop(), isTrue);
+    expect(root.currentState!.canPop(), isFalse);
+    await messenger.handlePlatformMessage(
+      channel.name,
+      channel.codec.encodeMethodCall(MethodCall('back', id)),
+      (data) => channel.codec.decodeEnvelope(data!),
+    );
+    await tester.pumpAndSettle();
+    await result;
+    expect(local.canPop(), isFalse);
+    expect(find.text('本集评论'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('recenter previews in place and commits only on save', (
     tester,
   ) async {

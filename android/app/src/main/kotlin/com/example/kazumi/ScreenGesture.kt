@@ -29,12 +29,19 @@ import kotlin.math.sign
 private val interior = 0 to 0
 // A 6 x 6 m screen grabbed at one corner can extend a full diagonal
 // beyond the 12 m grab point. Keep the SDK and the handle hit test in sync.
-internal const val PANEL_RAY_LIMIT = 22f
+internal const val PANEL_RAY_LIMIT = 60f
 internal const val SCREEN_ARC = .8f
+internal const val MIN_PANEL_SIZE = .28f
 val panelButtons = ButtonBits.ButtonTriggerL or ButtonBits.ButtonTriggerR or ButtonBits.ButtonA
 
 data class ScreenFrame(val pose: Pose, val width: Float, val height: Float, val curved: Boolean = false) {
     val aspect get() = width / height
+    fun gripScale(requested: Float): Float {
+        // Always permit the starting pose, including panels created by a layout.
+        val lower = min(1f, MIN_PANEL_SIZE / min(width, height))
+        val upper = max(1f, 6f / max(width, height))
+        return requested.coerceIn(lower, upper)
+    }
     // The logical pose is the middle pixel. Spatial's cylinder mesh and layer
     // are both anchored at the axis, one radius behind that pixel in local Z.
     fun layerPose(): Pose = if (!curved) pose
@@ -91,8 +98,8 @@ data class ScreenFrame(val pose: Pose, val width: Float, val height: Float, val 
     // Fix the opposite corner. Each dimension follows its own axis.
     fun resize(edge: Pair<Int, Int>, delta: Vector3): ScreenFrame {
         val (x, y) = edge
-        var w = (width + x * delta.x).coerceIn(.28f, 6f)
-        var h = (height + y * delta.y).coerceIn(.28f, 6f)
+        var w = (width + x * delta.x).coerceIn(min(width, MIN_PANEL_SIZE), max(width, 6f))
+        var h = (height + y * delta.y).coerceIn(min(height, MIN_PANEL_SIZE), max(height, 6f))
         if (w > h * 5) w = h * 5
         else if (h > w * 5) h = w * 5
         val offset = Vector3(x * (w - width) / 2, y * (h - height) / 2, 0f)
@@ -110,6 +117,7 @@ private class Grab(val owner: Entity, val controller: Pose, val hit: Hit, val bu
     val frame = hit.frame
     val target = hit.panel
     val point = hit.world
+    var filtered = controller
     var lastUpdate = SystemClock.uptimeMillis()
     var depth = 0f
     var scale = 1f
@@ -167,6 +175,19 @@ class ScreenGesture(
     private val xrScroll = mutableMapOf<Entity, StickMotion.Offset>()
     private val loggedSpeeds = BooleanArray(4)
 
+    private fun hand(source: Entity): String? = if (source.hasComponent<AvatarAttachment>())
+        source.getComponent<AvatarAttachment>().type else null
+
+    private fun motion(source: Entity, buttons: Int): StickMotion.Offset {
+        val stick = when (hand(source)) {
+            "left_controller" -> leftStick
+            "right_controller" -> rightStick
+            else -> null
+        }
+        if (stick?.active == true) return stick.motion(buttons)
+        return xrScroll[source] ?: stick?.motion(buttons) ?: StickMotion.digital(buttons)
+    }
+
     fun onPointer(event: PointerEvent) {
         if (event.semanticType != SemanticType.Scroll.id) return
         if (event.type == PointerEventType.Unselect.id ||
@@ -175,7 +196,8 @@ class ScreenGesture(
             return
         }
         val axes = event.scrollInfo
-        val motion = StickMotion.speed(axes.x, axes.y)
+        val correction = if (hand(event.source) == "left_controller") -theater.tuning.angle else theater.tuning.angle
+        val motion = StickMotion.speed(axes.x, axes.y, correction)
         xrScroll[event.source] = motion
         if (motion != StickMotion.neutral) {
             val band = (4 * max(abs(axes.x), abs(axes.y))).toInt().coerceIn(0, 3)
@@ -192,13 +214,13 @@ class ScreenGesture(
     fun readAxes(event: MotionEvent) {
         if (!event.isFromSource(InputDevice.SOURCE_JOYSTICK) ||
             event.actionMasked != MotionEvent.ACTION_MOVE) return
-        triggers.read(event)
-        leftStick.sample(event.getAxisValue(MotionEvent.AXIS_X), -event.getAxisValue(MotionEvent.AXIS_Y))
+        triggers.read(event, theater.tuning)
+        leftStick.sample(event.getAxisValue(MotionEvent.AXIS_X), -event.getAxisValue(MotionEvent.AXIS_Y), -theater.tuning.angle)
         val rx = event.getAxisValue(MotionEvent.AXIS_RX)
         val ry = event.getAxisValue(MotionEvent.AXIS_RY)
         rightStick.sample(
             if (rx != 0f) rx else event.getAxisValue(MotionEvent.AXIS_Z),
-            if (ry != 0f) -ry else -event.getAxisValue(MotionEvent.AXIS_RZ),
+            if (ry != 0f) -ry else -event.getAxisValue(MotionEvent.AXIS_RZ), theater.tuning.angle,
         )
         if (!loggedAnalog && (leftStick.active || rightStick.active)) {
             loggedAnalog = true
@@ -233,13 +255,15 @@ class ScreenGesture(
         val frame = theater.frameOf(panel)
         val local = frame.intersect(pose) ?: return null
         val edge = frame.handle(local) ?: return null
+        if (!theater.movable(panel) && edge != interior) return null
+        if (theater.lockedScreen(panel) && edge.first != 0 && edge.second != 0) return null
         return Hit(panel, frame, local, edge)
     }
 
     private fun target(pose: Pose): Hit? {
         fun distance(hit: Hit) = (hit.world - pose.t).length()
         var nearest = hit(library, pose)
-        for (panel in theater.sidePanels) {
+        for (panel in theater.pointerPanels) {
             if (!theater.isVisible(panel)) continue
             val candidate = hit(panel, pose) ?: continue
             val current = nearest
@@ -253,6 +277,7 @@ class ScreenGesture(
     }
 
     override fun execute() {
+        theater.advanceCinemaLights()
         var hover: Hit? = null
         var scrolling: Hit? = null
         var scrollDevice = 0
@@ -266,11 +291,18 @@ class ScreenGesture(
         for (source in Query.eval(controllers)) {
             val controller = source.getComponent<Controller>()
             if (!controller.isActive) continue
-            triggers.apply(source, controller)
-            val buttons = controller.buttonState
+            val type = hand(source)
+            val raw = controller.buttonState
+            val bit = triggers.analogBit(type)
+            val buttons = (raw and bit.inv()) or (triggers.pressed and bit)
+            val changed = (controller.changedButtons and bit.inv()) or triggers.changes(bit)
             allButtons = allButtons or buttons
-            changedButtons = changedButtons or controller.changedButtons
-            val down = buttons and controller.changedButtons
+            changedButtons = changedButtons or changed
+            val down = buttons and changed
+            if (theater.tuning.vibration && down and ControllerTuning.tactileButtons != 0 &&
+                (type == "left_controller" || type == "right_controller")) {
+                theater.vibrate(type == "left_controller")
+            }
             if (shortcut.update(buttons)) theater.toggleEnvironment()
             if (shortcut.consuming) {
                 cancelTouch()
@@ -322,7 +354,7 @@ class ScreenGesture(
             }
             if (theater.previewing && hit.panel == library) continue
             val moving = down and grip != 0
-            if (moving || (hit.edge != interior && down and panelButtons != 0)) {
+            if (theater.movable(hit.panel) && (moving || (hit.edge != interior && down and panelButtons != 0))) {
                 val button = down and (if (moving) grip else panelButtons)
                 theater.undock(hit.panel)
                 grab = Grab(source, pose.copy(), hit, button)
@@ -335,18 +367,11 @@ class ScreenGesture(
                 touchTracked = true
                 continue
             }
+            if (!theater.movable(hit.panel)) continue
             if (hit.edge != interior) hover = hit
             if (hit.edge == interior && (xrScroll.containsKey(source) || buttons and stickDirections != 0 ||
                     leftStick.active || rightStick.active)) {
-                val axes = if (source.hasComponent<AvatarAttachment>()) {
-                    when (source.getComponent<AvatarAttachment>().type) {
-                        "left_controller" -> leftStick
-                        "right_controller" -> rightStick
-                        else -> null
-                    }
-                } else null
-                val motion = if (axes?.active == true) axes.motion(buttons)
-                    else xrScroll[source] ?: axes?.motion(buttons) ?: StickMotion.digital(buttons)
+                val motion = motion(source, buttons)
                 if (motion != StickMotion.neutral) {
                     scrolling = hit
                     scrollMotion = motion
@@ -390,7 +415,15 @@ class ScreenGesture(
         }
     }
 
-    private fun update(held: Grab, pose: Pose, buttons: Int) {
+    private fun update(held: Grab, raw: Pose, buttons: Int) {
+        val now = SystemClock.uptimeMillis()
+        val seconds = (now - held.lastUpdate).coerceAtLeast(0L) / 1000f
+        held.lastUpdate = now
+        val dt = seconds.coerceAtMost(.05f)
+        val deltaRay = (raw.forward() - held.filtered.forward()).length()
+        val distanceMoved = (raw.t - held.filtered.t).length() + deltaRay
+        val pose = held.filtered.lerp(raw, theater.tuning.filterAmount(seconds, distanceMoved))
+        held.filtered = pose
         val start = held.frame
         if (held.button and grip == 0) {
             val delta = (start.intersect(pose) ?: return) - held.hit.local
@@ -406,31 +439,29 @@ class ScreenGesture(
                     val pitch = (delta.y / start.height * 100f).coerceIn(-85f, 85f)
                     start.pose.q * Quaternion.fromEuler(pitch, 0f, 0f)
                 }
-                theater.updateFrame(held.target, start.copy(pose = Pose(start.pose.t, rotation)))
+                if (theater.lockedScreen(held.target)) theater.rotateCinema(rotation)
+                else theater.updateFrame(held.target, start.copy(pose = Pose(start.pose.t, rotation)))
             }
             return
         }
-        val motion = pose * held.controller.inverse()
-        val now = SystemClock.uptimeMillis()
-        val dt = (now - held.lastUpdate).coerceIn(0, 50) / 1000f
-        held.lastUpdate = now
-        fun axis(plus: Int, minus: Int) = when {
-            buttons and plus != 0 -> 1f
-            buttons and minus != 0 -> -1f
-            else -> 0f
+        val transform = pose * held.controller.inverse()
+        if (theater.lockedScreen(held.target)) {
+            // The viewer-to-screen axis stays fixed in length. Translation changes
+            // its direction, while controller rotation moves the entire room.
+            theater.updateFrame(held.target, start.copy(pose = transform * start.pose))
+            return
         }
-        val depth = axis(ButtonBits.ButtonThumbLU or ButtonBits.ButtonThumbRU,
-            ButtonBits.ButtonThumbLD or ButtonBits.ButtonThumbRD)
-        val zoom = axis(ButtonBits.ButtonThumbLR or ButtonBits.ButtonThumbRR,
-            ButtonBits.ButtonThumbLL or ButtonBits.ButtonThumbRL)
+        val direction = motion(held.owner, buttons)
+        val depth = sign(direction.y)
+        val zoom = sign(direction.x)
         val distance = (held.point - held.controller.t).length()
         // Re-grabbing a far edge must not pull the whole screen forward.
-        held.depth = (held.depth + depth * dt).coerceIn(.3f - distance, max(0f, 12f - distance))
-        val minScale = .28f / min(start.width, start.height)
-        val maxScale = 6f / max(start.width, start.height)
-        held.scale = (held.scale * (1 + zoom * dt)).coerceIn(minScale, maxScale)
-        val rotated = motion * start.pose
-        val offset = (rotated.t - motion * held.point) * (held.scale - 1f)
+        if (depth != 0f) {
+            held.depth = (held.depth + depth * dt).coerceIn(min(0f, .3f - distance), max(0f, 12f - distance))
+        }
+        if (zoom != 0f) held.scale = start.gripScale(held.scale * (1 + zoom * dt))
+        val rotated = transform * start.pose
+        val offset = (rotated.t - transform * held.point) * (held.scale - 1f)
         val moved = Pose(rotated.t + offset + pose.forward() * held.depth, rotated.q)
         val w = start.width * held.scale
         val h = start.height * held.scale
@@ -483,51 +514,44 @@ private class PanelScroll(private val theater: TheaterActivity, private val libr
     }
 }
 
-// Spatial's simple controller reports digital clicks. When Android also supplies
-// trigger axes, merge both signals so a full pull clicks once.
-private class TriggerPressure {
-    private var pressed = 0
-    private var previous = 0
-    private var logged = false
 
-    fun read(event: MotionEvent) {
+// Take over a trigger only after seeing pressure on that specific axis.
+// Never write synthetic presses back into the SDK's shared controller state.
+private class TriggerPressure {
+    var pressed = 0
+        private set
+    private var available = 0
+    private var previous = 0
+
+    fun read(event: MotionEvent, tuning: ControllerTuning) {
         fun sample(axis: Int, bit: Int) {
             val value = event.getAxisValue(axis)
-            val threshold = if (pressed and bit == 0) .16f else .08f
-            pressed = if (value >= threshold) pressed or bit else pressed and bit.inv()
+            if (value > 0f && available and bit == 0) {
+                available = available or bit
+                Log.i("KazumiVR", "Analog trigger available: axis=$axis")
+            }
+            pressed = if (tuning.pressed(value, pressed and bit != 0)) pressed or bit
+                else pressed and bit.inv()
         }
         sample(MotionEvent.AXIS_LTRIGGER, ButtonBits.ButtonTriggerL)
         sample(MotionEvent.AXIS_RTRIGGER, ButtonBits.ButtonTriggerR)
-        if (!logged && pressed != 0) {
-            logged = true
-            Log.i("KazumiVR", "Analog trigger available")
-        }
+    }
+
+    fun analogBit(hand: String?) = available and when (hand) {
+        "left_controller" -> ButtonBits.ButtonTriggerL
+        "right_controller" -> ButtonBits.ButtonTriggerR
+        else -> 0
+    }
+
+    fun changes(bit: Int): Int {
+        val changed = (previous xor pressed) and bit
+        previous = (previous and bit.inv()) or (pressed and bit)
+        return changed
     }
 
     fun reset() {
+        available = 0
         pressed = 0
         previous = 0
-    }
-
-    fun apply(source: Entity, controller: Controller) {
-        if (pressed == 0 && previous == 0) return
-        if (!source.hasComponent<AvatarAttachment>()) return
-        val bit = when (source.getComponent<AvatarAttachment>().type) {
-            "left_controller" -> ButtonBits.ButtonTriggerL
-            "right_controller" -> ButtonBits.ButtonTriggerR
-            else -> return
-        }
-        val raw = controller.buttonState
-        val changed = controller.changedButtons
-        val active = (raw or pressed) and bit
-        val wasActive = ((raw xor changed) or previous) and bit
-        previous = (previous and bit.inv()) or (pressed and bit)
-        val next = raw or active
-        val changes = (changed and bit.inv()) or (active xor wasActive)
-        if (next != raw || changes != changed) {
-            controller.buttonState = next
-            controller.changedButtons = changes
-            source.setComponent(controller)
-        }
     }
 }

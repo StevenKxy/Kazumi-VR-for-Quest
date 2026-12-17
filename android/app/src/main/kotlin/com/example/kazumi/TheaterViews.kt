@@ -10,9 +10,72 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
-import io.flutter.plugin.common.MethodCall
 import java.nio.ByteBuffer
 import kotlin.math.min
+
+internal class CinemaRowView(context: Context) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+    }
+    var row = CinemaLayout.firstRow
+        set(value) {
+            field = value
+            postInvalidate()
+        }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        canvas.drawColor(Color.rgb(30, 32, 39))
+        paint.textSize = h * .35f
+        val baseline = (h - paint.ascent() - paint.descent()) / 2
+        fun button(left: Float, label: String, enabled: Boolean) {
+            paint.color = if (enabled) Color.rgb(126, 83, 42) else Color.rgb(48, 49, 54)
+            canvas.drawRoundRect(left + 6, 6f, left + w * .30f - 6, h - 6, 16f, 16f, paint)
+            paint.color = if (enabled) Color.WHITE else Color.GRAY
+            canvas.drawText(label, left + w * .15f, baseline, paint)
+        }
+        button(0f, "前移", row > CinemaLayout.firstRow)
+        button(w * .70f, "后移", row < CinemaLayout.rowCount)
+        paint.color = Color.WHITE
+        canvas.drawText("第${row}排", w / 2, baseline, paint)
+    }
+}
+
+/** Compositor signs stay readable independently of the room material. */
+class CinemaSignView(context: Context, private val lightSwitch: Boolean = false) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    var dimmed = false
+        set(value) {
+            field = value
+            postInvalidate()
+        }
+
+    override fun onDraw(canvas: Canvas) {
+        val label = when {
+            !lightSwitch -> "Exit"
+            dimmed -> "开灯"
+            else -> "关灯"
+        }
+        canvas.drawColor(when {
+            !lightSwitch -> Color.rgb(15, 91, 58)
+            dimmed -> Color.rgb(64, 52, 42)
+            else -> Color.rgb(142, 83, 22)
+        })
+        paint.color = Color.WHITE
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = height * .035f
+        canvas.drawRoundRect(width * .025f, height * .06f, width * .975f,
+            height * .94f, height * .08f, height * .08f, paint)
+        paint.style = Paint.Style.FILL
+        paint.textSize = height * .57f
+        paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        paint.textAlign = Paint.Align.CENTER
+        canvas.drawText(label, width * .5f, height * .5f -
+            (paint.ascent() + paint.descent()) / 2, paint)
+    }
+}
 
 class QuestSideView(
     context: Context,
@@ -122,100 +185,5 @@ class WindowGuide(context: Context) : View(context) {
         paint.strokeWidth = 9f
         canvas.drawPath(path, paint)
         canvas.restore()
-    }
-}
-
-/** A transparent quad just in front of the screen. Times are measured in media milliseconds. */
-class TheaterOverlay(context: Context, private val onActive: (Boolean) -> Unit) : View(context) {
-    private data class Bullet(
-        val text: String, val color: Int, val opacity: Float, val start: Long,
-        val duration: Long, val line: Int, val type: String, val width: Float, val size: Float
-    )
-
-    private val active = mutableListOf<Bullet>()
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = 35f
-        setShadowLayer(4f, 1f, 2f, Color.BLACK)
-    }
-    private var clock = 0L
-    private var updated = SystemClock.uptimeMillis()
-    private var rate = 0.0
-    private var nextLine = 0
-    var screenAspect = 16f / 9f
-        set(value) {
-            if (field == value) return
-            field = value
-            invalidate()
-        }
-
-    fun sync(state: MethodCall) {
-        val position = state.argument<Int>("position")?.toLong() ?: 0L
-        val nextRate = if (state.argument<Boolean>("playing") == true &&
-            state.argument<Boolean>("buffering") != true
-        ) state.argument<Double>("speed") ?: 1.0 else 0.0
-        // Freeze at the last rendered instant. A player's cached timestamp can
-        // trail the overlay by a few frames, including on the first resume tick.
-        val current = now()
-        clock = when {
-            active.isEmpty() -> position
-            nextRate == 0.0 -> current
-            position < current && current - position < 300 -> current
-            else -> position
-        }
-        val resuming = rate == 0.0 && nextRate > 0.0
-        updated = SystemClock.uptimeMillis()
-        rate = nextRate
-        if (state.argument<Boolean>("danmaku") != true) clear()
-        if (active.isNotEmpty() && resuming) postInvalidateOnAnimation()
-    }
-
-    private fun now() = clock + ((SystemClock.uptimeMillis() - updated) * rate).toLong()
-
-    fun clear() {
-        if (active.isEmpty()) return
-        active.clear()
-        onActive(false)
-        invalidate()
-    }
-
-    fun add(call: MethodCall) {
-        if (active.size >= 96) return
-        val text = call.argument<String>("text")?.take(160) ?: return
-        paint.textSize = (call.argument<Double>("size") ?: 35.0).toFloat().coerceIn(16f, 88f)
-        val lines = ((call.argument<Double>("area") ?: 1.0) * height / (paint.textSize * 1.4f)).toInt().coerceAtLeast(1)
-        active.add(Bullet(
-            text, call.argument<Number>("color")!!.toInt(),
-            call.argument<Double>("opacity")!!.toFloat().coerceIn(0f, 1f), now(),
-            (call.argument<Double>("seconds")!! * 1000).toLong().coerceIn(1500, 30000),
-            nextLine++ % lines, call.argument<String>("type")!!, paint.measureText(text), paint.textSize
-        ))
-        if (active.size == 1) onActive(true)
-        invalidate()
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        val time = now()
-        if (active.isEmpty()) return
-        active.removeAll { time - it.start >= it.duration }
-        if (active.isEmpty()) {
-            onActive(false)
-            return
-        }
-        val logicalWidth = height * 1.25f * screenAspect
-        canvas.save()
-        canvas.scale(width / logicalWidth, 1f)
-        for (bullet in active) {
-            val t = ((time - bullet.start).toFloat() / bullet.duration).coerceIn(0f, 1f)
-            val x = if (bullet.type == "scroll") logicalWidth - (logicalWidth + bullet.width) * t
-                else (logicalWidth - bullet.width) / 2
-            paint.textSize = bullet.size
-            val offset = bullet.line * bullet.size * 1.4f
-            val y = if (bullet.type == "bottom") height - 18f - offset else bullet.size + 8f + offset
-            paint.color = bullet.color
-            paint.alpha = (255 * bullet.opacity * min(1f, min(t, 1f - t) * 9)).toInt()
-            canvas.drawText(bullet.text, x, y, paint)
-        }
-        canvas.restore()
-        if (active.isNotEmpty() && rate > 0) postInvalidateOnAnimation()
     }
 }

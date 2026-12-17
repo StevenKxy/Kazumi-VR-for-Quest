@@ -44,6 +44,7 @@ android {
 
     defaultConfig {
         applicationId "com.kazumi.vr"
+        manifestPlaceholders["questAppLabel"] = "Kazumi VR"
         minSdkVersion 34
         ndk {
             abiFilters.clear()
@@ -52,6 +53,19 @@ android {
         targetSdkVersion flutter.targetSdkVersion
         versionCode flutterVersionCode.toInteger()
         versionName "pre ${flutterVersionName}"
+    }
+
+    // Opt in only for local builds. The unflavoured CI task still produces app-release.apk.
+    if (providers.environmentVariable("KAZUMI_VR_DEV").orNull == "true") {
+        flavorDimensions += "channel"
+        productFlavors {
+            dev {
+                dimension "channel"
+                applicationIdSuffix ".dev"
+                versionNameSuffix "-dev"
+                manifestPlaceholders["questAppLabel"] = "Kazumi VR Dev"
+            }
+        }
     }
 
     buildTypes {

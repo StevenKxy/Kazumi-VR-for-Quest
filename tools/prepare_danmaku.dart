@@ -11,13 +11,40 @@ String requiredSecret(String name) {
   return value;
 }
 
+List<String> _localCredentials(String directory) {
+  final file = Directory(directory)
+      .listSync(followLinks: false)
+      .whereType<File>()
+      .where((entry) => entry.path.toLowerCase().endsWith('.txt'))
+      .single;
+  final lines = file.readAsLinesSync();
+  if (lines.length < 2 ||
+      lines.take(2).any((line) => line.trim().isEmpty || line != line.trim()) ||
+      lines.skip(2).any((line) => line.trim().isNotEmpty)) {
+    throw const FormatException();
+  }
+  return lines.take(2).toList();
+}
+
 void main(List<String> arguments) {
-  final data = utf8.encode(
-    jsonEncode([
+  late final List<String> credentials;
+  if (arguments.length == 3 && arguments[1] == '--local-dir') {
+    try {
+      credentials = _localCredentials(arguments[2]);
+    } catch (_) {
+      stderr.writeln('Expected one UTF-8 TXT containing two nonempty lines.');
+      exitCode = 1;
+      return;
+    }
+  } else if (arguments.length == 1) {
+    credentials = [
       requiredSecret('DANDANAPI_APPID'),
       requiredSecret('DANDANAPI_KEY'),
-    ]),
-  );
+    ];
+  } else {
+    throw ArgumentError('Expected output file and optional --local-dir path.');
+  }
+  final data = utf8.encode(jsonEncode(credentials));
 
   // Both pieces ship in the client. This masks literals, not runtime access.
   final random = Random.secure();
@@ -27,7 +54,7 @@ void main(List<String> arguments) {
     mask[i] = random.nextInt(256);
     masked[i] = data[i] ^ mask[i];
   }
-  File(arguments.single).writeAsStringSync(
+  File(arguments.first).writeAsStringSync(
     jsonEncode({
       'DANDAN_DATA': base64Encode(masked),
       'DANDAN_MASK': base64Encode(mask),

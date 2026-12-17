@@ -1,3 +1,4 @@
+import 'package:kazumi/pages/video/quest_side_panel.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -61,7 +62,7 @@ class KazumiDialog {
       await onDismiss?.call();
       return null;
     }
-    final navigator = Navigator.of(ctx, rootNavigator: true);
+    final navigator = Navigator.of(ctx, rootNavigator: !QuestSidePanel.contains(ctx));
     final route = _KazumiDialogRoute<T>(
       context: ctx,
       builder: builder,

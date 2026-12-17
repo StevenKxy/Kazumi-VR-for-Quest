@@ -20,7 +20,7 @@ void showVideoDetailsSheet(
     maxHeightFactor: 0.86,
     compactLandscapeMaxHeightFactor: 0.95,
     builder: (context) =>
-        _VideoDetailsSheet(playerController: playerController),
+        VideoDetailsSheet(playerController: playerController),
   );
 }
 
@@ -58,16 +58,18 @@ class _LogEntry {
   bool get isProblem => level == 'fatal' || level == 'error' || level == 'warn';
 }
 
-class _VideoDetailsSheet extends StatefulWidget {
-  const _VideoDetailsSheet({required this.playerController});
+class VideoDetailsSheet extends StatefulWidget {
+  const VideoDetailsSheet({super.key, required this.playerController, this.onClose});
+
+  final VoidCallback? onClose;
 
   final PlayerController playerController;
 
   @override
-  State<_VideoDetailsSheet> createState() => _VideoDetailsSheetState();
+  State<VideoDetailsSheet> createState() => _VideoDetailsSheetState();
 }
 
-class _VideoDetailsSheetState extends State<_VideoDetailsSheet>
+class _VideoDetailsSheetState extends State<VideoDetailsSheet>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController =
       TabController(length: 2, vsync: this);
@@ -98,7 +100,7 @@ class _VideoDetailsSheetState extends State<_VideoDetailsSheet>
                 body: Column(children: [
                   MaterialBottomSheetHeader(
                     title: '播放信息',
-                    onClose: () => Navigator.of(context).pop(),
+                    onClose: widget.onClose ?? () => Navigator.of(context).pop(),
                   ),
                   ConnectedTabs(
                     padding: materialBottomSheetTabsPadding,

@@ -3,6 +3,7 @@ import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kazumi/bean/widget/kazumi_menu.dart';
+import 'package:kazumi/bean/dialog/dialog.dart';
 import 'package:kazumi/pages/player/player_panel_hold.dart';
 import 'package:kazumi/pages/settings/environment_settings.dart';
 import 'package:kazumi/services/platform/quest_theater.dart';
@@ -121,4 +122,58 @@ void main() {
       ('panel', 'pass'),
     ]);
   });
+
+  testWidgets(
+    'cinema requires confirmation and remembers explicit acknowledgement',
+    (tester) async {
+      final calls = <Map<dynamic, dynamic>>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      QuestTheater.cinema.value = false;
+      messenger.setMockMethodCallHandler(QuestTheater.channel, (call) async {
+        if (call.method == 'cinema') {
+          final args = call.arguments as Map<dynamic, dynamic>;
+          calls.add(args);
+          return args['enabled'];
+        }
+        return null;
+      });
+      addTearDown(() {
+        QuestTheater.cinema.value = false;
+        messenger.setMockMethodCallHandler(QuestTheater.channel, null);
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorObservers: [KazumiDialog.observer],
+          home: const EnvironmentSettingsPage(),
+        ),
+      );
+      await tester.tap(find.text('沉浸影院'));
+      await tester.pumpAndSettle();
+      expect(find.text('进入沉浸影院'), findsOneWidget);
+      expect(calls, isEmpty);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(QuestTheater.cinema.value, isFalse);
+      await tester.tap(find.text('沉浸影院'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('确认安全并进入'));
+      await tester.pumpAndSettle();
+      expect(calls.last['acknowledged'], isFalse);
+      expect(QuestTheater.cinema.value, isTrue);
+      await QuestTheater.setCinema(false);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('沉浸影院'));
+      await tester.pumpAndSettle();
+      expect(find.text('进入沉浸影院'), findsOneWidget);
+      await tester.tap(find.text('我已了解风险，不再提示'));
+      await tester.tap(find.text('确认安全并进入'));
+      await tester.pumpAndSettle();
+      expect(calls.last['acknowledged'], isTrue);
+      await QuestTheater.setCinema(false);
+      await QuestTheater.setCinema(true);
+      await tester.pumpAndSettle();
+      expect(find.text('进入沉浸影院'), findsNothing);
+      expect(QuestTheater.cinema.value, isTrue);
+    },
+  );
 }

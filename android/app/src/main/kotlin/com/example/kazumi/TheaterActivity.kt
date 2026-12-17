@@ -44,7 +44,22 @@ class TheaterActivity : AppSystemActivity() {
     }
 
     private val preferences by lazy { getSharedPreferences("quest", MODE_PRIVATE) }
+    internal var tuning = ControllerTuning()
+        private set
+
     private var environment = "pass"
+    private var cinemaScene: CinemaScene? = null
+    private var cinemaBlackout = false
+    private var cinemaRestore: ScreenFrame? = null
+    private lateinit var cinemaExit: Entity
+    private lateinit var cinemaLights: Entity
+    private lateinit var rowPanel: Entity
+    private var rowSign: CinemaRowView? = null
+    private var cinemaRow = CinemaLayout.firstRow
+    private var pressedRowButton = 0
+    private var lightSign: CinemaSignView? = null
+    private var signPressed: Pair<Entity, Int>? = null
+    val cinema get() = cinemaRestore != null
     private var loadedPanorama: String? = null
     private var pendingPanorama = false
     private var curved = false
@@ -59,7 +74,7 @@ class TheaterActivity : AppSystemActivity() {
     private lateinit var overlayPanel: Entity
     private lateinit var gestures: ScreenGesture
     private class SideWindow(
-        val id: Int, val slot: Int, var frame: ScreenFrame, val messenger: BinaryMessenger,
+        val id: Int, var slot: Int, var frame: ScreenFrame, val messenger: BinaryMessenger,
     ) {
         val frameChannel = "com.kazumi.vr/side/frame/$id"
         var view: QuestSideView? = null
@@ -71,7 +86,12 @@ class TheaterActivity : AppSystemActivity() {
     private val sides = linkedMapOf<Entity, SideWindow>()
     private val sideEntities = mutableMapOf<Int, Entity>()
     val sidePanels get() = sides.keys
-    fun isVisible(panel: Entity) = panel == library || sides[panel]?.visible == true
+    val pointerPanels get() = if (cinema) sides.keys + listOf(cinemaExit, cinemaLights, rowPanel) else sides.keys
+    private fun isSign(panel: Entity) = panel == cinemaExit || panel == cinemaLights || panel == rowPanel
+    fun isVisible(panel: Entity) = panel == library ||
+        (cinema && !cinemaBlackout && isSign(panel)) || sides[panel]?.visible == true
+    fun movable(panel: Entity) = !isSign(panel)
+    fun lockedScreen(panel: Entity) = panel == library && cinema
 
     private var overlay: TheaterOverlay? = null
     private var overlayActive = false
@@ -95,6 +115,17 @@ class TheaterActivity : AppSystemActivity() {
     private var guideView: WindowGuide? = null
     private var guideFrame: ScreenFrame? = null
     private var danmakuDepth = .096f
+    private var lastStyle: MethodCall? = null
+    private var lastPlayback: MethodCall? = null
+    private val lighting = CinemaLighting()
+
+    private fun updateCinemaLights(toggle: Boolean = false) {
+        val playing = activeSession != 0 && lastPlayback?.argument<Boolean>("playing") == true
+        if (lighting.update(cinema, playing, toggle)) {
+            cinemaScene?.lights(lighting.dimmed)
+            lightSign?.dimmed = lighting.dimmed
+        }
+    }
     var scrollBlocked = false
         private set
     var inputBlocked = false
@@ -105,14 +136,21 @@ class TheaterActivity : AppSystemActivity() {
     private var skyTexture: SceneTexture? = null
     private var skyMaterial: SceneMaterial? = null
 
-    fun frameOf(panel: Entity) = sides[panel]?.frame ?: frame
+    fun frameOf(panel: Entity) = when (panel) {
+        cinemaExit -> CinemaLayout.exit(frame)
+        cinemaLights -> CinemaLayout.lightSwitch(frame)
+        rowPanel -> CinemaLayout.rowPanel(frame)
+        else -> sides[panel]?.frame ?: frame
+    }
 
     private fun sideScale(screen: ScreenFrame) =
         Vector3(screen.width / sideShapeWidth, screen.height / sideShapeHeight, 1f)
 
-    fun updateFrame(panel: Entity, next: ScreenFrame) {
+    fun updateFrame(panel: Entity, requested: ScreenFrame) {
         val side = sides[panel]
         if (side == null && panel != library) return
+        val next = if (lockedScreen(panel)) CinemaLayout.screen(requested, scene.getViewerPose().t, cinemaRow)
+            else requested
         val previous = frameOf(panel)
         val scale = if (side != null) {
             side.frame = next
@@ -124,11 +162,13 @@ class TheaterActivity : AppSystemActivity() {
             mainScale(next.width, next.height)
         }
         panel.setComponents(listOf(Transform(next.layerPose()), Scale(scale)))
+        if (panel == library && cinema) placeCinema()
         if (abs(previous.aspect - next.aspect) > .000001f) sendLayout(panel)
     }
 
     fun blockPanelInput(blocked: Boolean, heldDirection: Boolean = false) {
         scrollBlocked = blocked || heldDirection
+        blackoutCinema(cinema && gestures.adjustingMain)
         if (blocked == inputBlocked) return
         inputBlocked = blocked
         Log.d("KazumiVR", "Window adjustment: blocked=$blocked, stickHeld=$heldDirection")
@@ -136,6 +176,23 @@ class TheaterActivity : AppSystemActivity() {
             main.get()?.cancelPanelTouch()
             sides.values.forEach { it.view?.cancelTouch() }
         }
+    }
+
+    private fun blackoutCinema(blackout: Boolean) {
+        if (blackout == cinemaBlackout) return
+        cinemaBlackout = blackout
+        showCinema(cinema && !blackout)
+    }
+
+    private fun showCinema(visible: Boolean) {
+        cinemaScene?.show(visible, cinemaRow)
+        cinemaExit.setComponent(Visible(visible))
+        cinemaLights.setComponent(Visible(visible))
+        rowPanel.setComponent(Visible(visible))
+    }
+
+    fun advanceCinemaLights() {
+        if (cinema) cinemaScene?.advanceLights()
     }
 
     fun guide(next: ScreenFrame?, edge: Pair<Int, Int> = 0 to 0, preview: Boolean = false) {
@@ -185,7 +242,7 @@ class TheaterActivity : AppSystemActivity() {
 
     // Only the sky, controllers and rays use the stereo eye buffers. UI and
     // video have independent composition layers with their own pixel sizes.
-    override fun renderConfiguration() = RenderConfiguration(suggestRenderSizeScale = .85f)
+    override fun renderConfiguration() = RenderConfiguration(suggestRenderSizeScale = .75f)
 
     override fun registerFeatures(): List<SpatialFeature> = listOf(
         VRFeature(this, shouldConsumeLeftRightInput = false, inputSystemType = VrInputSystemType.INTERACTION_SDK)
@@ -217,6 +274,7 @@ class TheaterActivity : AppSystemActivity() {
 
     // Reshape the live swapchain so switching modes doesn't restart Flutter or the player.
     private fun setCurved(enabled: Boolean) {
+        if (cinema && enabled) return
         if (enabled == curved) return
         finishMovieResize()
         curved = enabled
@@ -228,6 +286,31 @@ class TheaterActivity : AppSystemActivity() {
     }
 
     override fun registerPanels(): List<PanelRegistration> = listOf(
+        ViewPanelRegistration(
+            R.id.cinema_row,
+            dynamicViewCreator = { _, context ->
+                CinemaRowView(context).also {
+                    rowSign = it
+                    it.row = cinemaRow
+                }
+            },
+            settingsCreator = { ui(CinemaLayout.rowPanelWidth, CinemaLayout.rowPanelHeight, 760, 188) },
+        ),
+        ViewPanelRegistration(
+            R.id.cinema_exit,
+            dynamicViewCreator = { _, context -> CinemaSignView(context) },
+            settingsCreator = { ui(CinemaLayout.signWidth, CinemaLayout.signHeight, 420, 168) },
+        ),
+        ViewPanelRegistration(
+            R.id.cinema_lights,
+            dynamicViewCreator = { _, context ->
+                CinemaSignView(context, lightSwitch = true).also {
+                    lightSign = it
+                    it.dimmed = lighting.dimmed
+                }
+            },
+            settingsCreator = { ui(CinemaLayout.signWidth, CinemaLayout.signHeight, 420, 168) },
+        ),
         ActivityPanelRegistration(
             R.id.library_panel,
             classIdCreator = { MainActivity::class.java },
@@ -252,7 +335,11 @@ class TheaterActivity : AppSystemActivity() {
                     if (ratio > 0f && resize == null && current === this) {
                         overlayPanel.setComponent(Visible(active))
                     }
-                }.also { overlay = it }
+                }.also { view ->
+                    overlay = view
+                    lastStyle?.let { view.style(it) }
+                    lastPlayback?.let { view.sync(it) }
+                }
             },
             settingsCreator = { ui(1f, 1f, 1920, 864) },
             panelSetupWithRootView = { _, panel, _ -> overlayObject = panel },
@@ -287,14 +374,29 @@ class TheaterActivity : AppSystemActivity() {
             Transform(), Scale(), Visible(false))
         overlayPanel = Entity.create(Panel(R.id.overlay_panel, MeshCollision.NoCollision),
             Transform(), Scale(), Visible(false))
+        cinemaExit = Entity.create(Panel(R.id.cinema_exit), Transform(), Visible(false))
+        cinemaLights = Entity.create(Panel(R.id.cinema_lights), Transform(), Visible(false))
+        cinemaRow = CinemaLayout.validRow(preferences.getInt("cinemaRow", CinemaLayout.firstRow))
+        rowPanel = Entity.create(Panel(R.id.cinema_row), Transform(), Visible(false))
+        tuning = ControllerTuning.from(preferences.all)
         gestures = ScreenGesture(this, library)
         systemManager.registerSystem(gestures)
         systemManager.findSystem<IsdkSystem>().apply {
             setScenePointerDistance(PANEL_RAY_LIMIT)
             registerObserver(gestures::onPointer)
         }
-        restoreEnvironment(preferences.getString("environment", "pass") ?: "pass")
+        // Migrate the old panorama-based cinema without bypassing the safety prompt.
+        val savedEnvironment = preferences.getString("environment", "pass") ?: "pass"
+        restoreEnvironment(if (savedEnvironment == "cinema") "pass" else savedEnvironment)
+        if (preferences.getString("background", null) == "cinema") {
+            preferences.edit().putString("background", "lakeside_night").apply()
+        }
         Log.i("KazumiVR", "Library scene ready")
+    }
+
+    internal fun vibrate(left: Boolean) {
+        val hand = if (left) com.meta.spatial.core.Hand.LEFT else com.meta.spatial.core.Hand.RIGHT
+        spatial.applyHapticFeedback(hand, .24f, 18_000_000L, 180f)
     }
 
     fun readAxes(event: MotionEvent) {
@@ -319,7 +421,7 @@ class TheaterActivity : AppSystemActivity() {
     )
 
     private fun beginPreview(): List<Double>? {
-        if (previewing || playbackPage != 0) return null
+        if (previewing || playbackPage != 0 || cinema) return null
         gestures.cancel()
         val state = CenterPreview(scene.getViewerPose().removePitchAndRoll(), frame, savedCenter())
         preview = state
@@ -345,7 +447,12 @@ class TheaterActivity : AppSystemActivity() {
         if (previewing) return
         finishMovieResize()
         gestures.cancel()
-        val pose = savedCenter().pose(scene.getViewerPose().removePitchAndRoll())
+        val anchor = scene.getViewerPose().removePitchAndRoll()
+        val pose = savedCenter().pose(anchor)
+        if (cinema) {
+            updateFrame(library, CinemaLayout.atSeat(anchor.t, pose.q, cinemaRow))
+            return
+        }
         if (ratio > 0) {
             val width = min(2.56f, 1.55f * ratio)
             updateFrame(library, ScreenFrame(pose, width, width / ratio, curved))
@@ -362,7 +469,28 @@ class TheaterActivity : AppSystemActivity() {
         resize?.end()
     }
 
+    fun rotateCinema(rotation: Quaternion) {
+        updateFrame(library, CinemaLayout.atSeat(scene.getViewerPose().t, rotation, cinemaRow))
+    }
+
+    private fun moveSeat(button: Int) {
+        val next = CinemaLayout.changeRow(cinemaRow, button)
+        if (!cinema || cinemaBlackout || next == cinemaRow) return
+        cinemaRow = next
+        rotateCinema(frame.pose.q)
+        cinemaScene?.occupy(next)
+        rowSign?.row = next
+        preferences.edit().putInt("cinemaRow", next).apply()
+        Log.i("KazumiVR", "Cinema row=$next")
+    }
+
     private fun showMovie(result: MethodChannel.Result) {
+        if (cinema) {
+            placeOverlay()
+            overlayPanel.setComponent(Visible(overlayActive))
+            result.success(true)
+            return
+        }
         val start = frame
         val diagonal = hypot(start.width, start.height)
         val height = (diagonal / hypot(1f, ratio))
@@ -414,6 +542,7 @@ class TheaterActivity : AppSystemActivity() {
     // Hinge the inner edge to the screen in its own coordinate system.
     // The 30 degree inward fold gives a 150 degree interior angle.
     private fun sideFrame(slot: Int): ScreenFrame {
+        if (cinema) return CinemaLayout.popup(frame, scene.getViewerPose().t, slot)
         val gap = .08f
         val sideWidth = frame.width * sideWidthRatio
         val sideHeight = frame.height * sideHeightRatio
@@ -450,6 +579,28 @@ class TheaterActivity : AppSystemActivity() {
     }
 
     fun touch(panel: Entity, action: Int, x: Float, y: Float, start: Long, time: Long, device: Int) {
+        if (isSign(panel)) {
+            if (action == MotionEvent.ACTION_DOWN && cinema) {
+                signPressed = panel to device
+                pressedRowButton = if (panel == rowPanel) CinemaLayout.rowButton(x) else 0
+            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                val clicked = signPressed == (panel to device) && action == MotionEvent.ACTION_UP &&
+                    x in 0f..1f && y in 0f..1f
+                signPressed = null
+                val button = pressedRowButton
+                pressedRowButton = 0
+                if (clicked && isVisible(panel)) runOnUiThread {
+                    if (!cinema || cinemaBlackout) return@runOnUiThread
+                    when (panel) {
+                        cinemaExit -> setCinema(false)
+                        cinemaLights -> updateCinemaLights(toggle = true)
+                        rowPanel -> if (button == CinemaLayout.rowButton(x)) moveSeat(button)
+                    }
+                }
+            }
+            return
+        }
         if (panel != library) {
             sidePointer(panel, action, x, y, time)
             return
@@ -507,18 +658,20 @@ class TheaterActivity : AppSystemActivity() {
         view.update(bytes)
         if (!window.visible) {
             window.visible = true
-            entity.setComponent(Visible(true))
+            // Commit the latest pose and scale together with the first displayed frame.
+            entity.setComponents(listOf(Transform(window.frame.pose), Scale(sideScale(window.frame)), Visible(true)))
         }
     }
 
     private fun openSide(id: Int, messenger: BinaryMessenger) {
         if (sideEntities.containsKey(id)) return
-        if (sides.size >= 4) {
+        val limit = if (cinema) CinemaLayout.panelLimit else 4
+        if (sides.size >= limit) {
             val oldest = sides.values.first().id
             closeSide(oldest)
             sideChannel?.invokeMethod("dismiss", oldest)
         }
-        val slot = (0..3).first { slot -> sides.values.none { it.slot == slot } }
+        val slot = (0 until limit).first { slot -> sides.values.none { it.slot == slot } }
         // Keep the editor upright and within reach even at maximum roll or pitch.
         val frame = preview?.let {
             ScreenFrame(Recenter(1.35f, 0f, 0f).pose(
@@ -566,6 +719,7 @@ class TheaterActivity : AppSystemActivity() {
     }
 
     fun back(panel: Entity) {
+        if (isSign(panel)) return
         if (panel == library) navigation?.popRoute()
         else sides[panel]?.let { sideChannel?.invokeMethod("back", it.id) }
     }
@@ -575,6 +729,8 @@ class TheaterActivity : AppSystemActivity() {
         Log.i("KazumiVR", "Playback $session released")
         resize?.cancel()
         activeSession = 0
+        lastPlayback = null
+        updateCinemaLights()
         overlayPanel.setComponent(Visible(false))
         overlay?.clear()
         ratio = 0f
@@ -605,19 +761,92 @@ class TheaterActivity : AppSystemActivity() {
 
     private fun rememberEnvironment(key: String) {
         environment = key
+        updateCinemaLights()
         val edit = preferences.edit().putString("environment", key)
         if (key != "pass") edit.putString("background", key)
         edit.apply()
         channel?.invokeMethod("environment", key)
     }
 
+    private fun placeCinema() {
+        cinemaScene?.place(frame.pose)
+        cinemaExit.setComponent(Transform(CinemaLayout.exit(frame).pose))
+        cinemaLights.setComponent(Transform(CinemaLayout.lightSwitch(frame).pose))
+        rowPanel.setComponent(Transform(CinemaLayout.rowPanel(frame).pose))
+        sides.forEach { (entity, window) ->
+            if (window.docked) updateFrame(entity, sideFrame(window.slot))
+        }
+    }
+
+    private fun layoutSides() {
+        val limit = if (cinema) CinemaLayout.panelLimit else 4
+        while (sides.size > limit) {
+            val oldest = sides.values.first().id
+            closeSide(oldest)
+            sideChannel?.invokeMethod("dismiss", oldest)
+        }
+        sides.entries.forEachIndexed { index, (entity, window) ->
+            window.slot = index
+            window.docked = true
+            updateFrame(entity, sideFrame(index))
+        }
+    }
+
+    private fun setCinema(enabled: Boolean, restoreBackground: Boolean = true): Boolean {
+        if (enabled == cinema) return cinema
+        finishPreview(false)
+        finishMovieResize()
+        gestures.cancel()
+        signPressed = null
+        if (enabled) {
+            try {
+                if (cinemaScene == null) {
+                    cinemaScene = CinemaScene(this, scene, systemManager.findSystem<SceneObjectSystem>())
+                }
+            } catch (error: Exception) {
+                Log.e("KazumiVR", "Cinema scene creation failed", error)
+                Toast.makeText(this, "影院场景加载失败", Toast.LENGTH_SHORT).show()
+                return false
+            }
+            val original = frame
+            setCurved(false)
+            cinemaRestore = original
+            panoramaVersion++
+            pendingPanorama = false
+            sky?.setComponent(Visible(false))
+            scene.enablePassthrough(false)
+            // Sample the current viewer pose on every entry, including re-entry.
+            center()
+            showCinema(true)
+        } else {
+            val original = cinemaRestore ?: return false
+            val viewer = scene.getViewerPose().t
+            val direction = frame.pose.forward()
+            val pose = Pose(viewer + direction * (original.pose.t - viewer).length(), frame.pose.q)
+            cinemaRestore = null
+            showCinema(false)
+            updateFrame(library, original.copy(pose = pose, curved = false))
+            setCurved(playbackPage != 0 && preferences.getBoolean("curve", false))
+            if (restoreBackground) restoreEnvironment(environment)
+        }
+        layoutSides()
+        updateCinemaLights()
+        channel?.invokeMethod("curveState", curved)
+        channel?.invokeMethod("cinema", cinema)
+        Log.i("KazumiVR", "3D cinema enabled=$cinema row=$cinemaRow")
+        return cinema
+    }
+
     fun toggleEnvironment() {
+        if (cinema) return
         if (pendingPanorama || environment != "pass") action("pass")
         else restoreEnvironment(preferences.getString("background", null) ?: "lakeside_night")
     }
 
     private fun restoreEnvironment(key: String) {
+        if (cinema) setCinema(false, restoreBackground = false)
         when {
+            key == "cinema" -> return
             key == "pass" || key == "dark" -> action(key)
             loadedPanorama == key && sky != null -> {
                 panoramaVersion++
@@ -635,6 +864,7 @@ class TheaterActivity : AppSystemActivity() {
         when (key) {
             "center" -> center()
             "pass", "dark" -> {
+                if (cinema) setCinema(false, restoreBackground = false)
                 panoramaVersion++
                 pendingPanorama = false
                 sky?.setComponent(Visible(false))
@@ -655,7 +885,26 @@ class TheaterActivity : AppSystemActivity() {
             "preferences" -> return result.success(mapOf(
                 "environment" to environment,
                 "curved" to preferences.getBoolean("curve", false),
+                "cinema" to cinema,
+                "cinemaAcknowledged" to preferences.getBoolean("cinemaAcknowledged", false),
             ))
+            "cinema" -> {
+                if (call.argument<Boolean>("acknowledged") == true) {
+                    preferences.edit().putBoolean("cinemaAcknowledged", true).apply()
+                }
+                val enabled = call.argument<Boolean>("enabled") == true
+                // Native calls must also honour the persisted safety acknowledgement.
+                if (enabled && !preferences.getBoolean("cinemaAcknowledged", false) &&
+                    call.argument<Boolean>("confirmed") != true) return result.success(false)
+                return result.success(setCinema(enabled))
+            }
+            "getControls" -> return result.success(tuning.asMap())
+            "setControls" -> {
+                tuning = ControllerTuning.from(call.arguments as Map<*, *>)
+                preferences.edit().putInt("threshold", tuning.threshold)
+                    .putInt("angle", tuning.angle).putInt("smoothing", tuning.smoothing)
+                    .putBoolean("vibration", tuning.vibration).apply()
+            }
             "getRate" -> {
                 val active = currentRate()
                 if (call.arguments == active) preferences.edit().putInt("rate", active).apply()
@@ -663,6 +912,7 @@ class TheaterActivity : AppSystemActivity() {
             }
             "setRate" -> return result.success(requestRate(call.arguments as Int))
             "curve" -> {
+                if (cinema) return result.success(false)
                 if (playbackPage == 0) return result.success(null)
                 setCurved(call.arguments as Boolean)
                 preferences.edit().putBoolean("curve", curved).apply()
@@ -678,6 +928,7 @@ class TheaterActivity : AppSystemActivity() {
             "acquire" -> {
                 endMovie(activeSession)
                 activeSession = ++sessionNumber
+                updateCinemaLights()
                 firstBullet = true
                 Log.i("KazumiVR", "Playback $activeSession opening")
                 return result.success(activeSession)
@@ -697,7 +948,10 @@ class TheaterActivity : AppSystemActivity() {
                 return result.success(true)
             }
             "state" -> {
-                val depth = (call.argument<Int>("depthPercent") ?: 24)
+                lastPlayback = call
+                updateCinemaLights()
+                val depth = if (call.argument<Boolean>("floating") != true) 0f
+                    else (call.argument<Int>("depthPercent") ?: 24)
                     .coerceIn(0, 100) / 100f * .4f
                 if (danmakuDepth != depth) {
                     danmakuDepth = depth
@@ -707,8 +961,12 @@ class TheaterActivity : AppSystemActivity() {
             }
             "panel" -> action(call.arguments as String)
             "pickerError" -> Toast.makeText(this, "无法打开图片选择器", Toast.LENGTH_SHORT).show()
-            "bullet" -> {
-                overlay?.add(call)
+            "bulletStyle" -> {
+                lastStyle = call
+                overlay?.style(call)
+            }
+            "bullets" -> {
+                overlay?.add(call.arguments as List<*>)
                 if (firstBullet && overlay != null) {
                     firstBullet = false
                     Log.i("KazumiVR", "Playback $sessionNumber received first danmaku")
@@ -723,6 +981,7 @@ class TheaterActivity : AppSystemActivity() {
     }
 
     private fun loadPanorama(path: String, bundled: Boolean = false) {
+        if (cinema) setCinema(false, restoreBackground = false)
         val version = ++panoramaVersion
         pendingPanorama = true
         val saved = File(filesDir, "panorama")
@@ -839,6 +1098,8 @@ class TheaterActivity : AppSystemActivity() {
         sides.values.forEach { it.messenger.setMessageHandler(it.frameChannel, null) }
         sides.clear()
         sideEntities.clear()
+        cinemaScene?.destroy()
+        cinemaScene = null
         skyMaterial?.destroy()
         skyTexture?.destroy()
         super.onSpatialShutdown()

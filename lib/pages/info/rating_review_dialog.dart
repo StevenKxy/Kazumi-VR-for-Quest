@@ -1,3 +1,4 @@
+import 'package:kazumi/pages/video/quest_side_panel.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -35,7 +36,7 @@ Future<bool?> showRatingReviewDialog(
     maxHeightFactor: 0.9,
     // Drag dismissal bypasses PopScope.
     enableDrag: false,
-    useRootNavigator: true,
+    useRootNavigator: !QuestSidePanel.contains(context),
     routeSettings: KazumiDialog.routeSettings,
     builder: builder,
   );

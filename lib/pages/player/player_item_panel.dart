@@ -919,15 +919,32 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
               ),
             if (QuestTheater.enabled)
               ValueListenableBuilder<bool>(
-                valueListenable: QuestTheater.curved,
-                builder: (_, curved, _) => IconButton(
-                  onPressed: QuestTheater.toggleCurve,
-                  tooltip: curved ? '切换到平面荧幕' : '切换到曲面荧幕',
+                valueListenable: QuestTheater.cinema,
+                builder: (_, enabled, _) => IconButton(
+                  onPressed: () => QuestTheater.setCinema(!enabled),
+                  tooltip: enabled ? '退出沉浸影院' : '进入沉浸影院',
                   icon: Icon(
-                    curved
-                        ? Icons.panorama_wide_angle_rounded
-                        : Icons.rectangle_outlined,
-                    color: Colors.white,
+                    Icons.theaters_rounded,
+                    color: enabled
+                        ? Theme.of(context).colorScheme.primary
+                        : Colors.white,
+                  ),
+                ),
+              ),
+            if (QuestTheater.enabled)
+              ValueListenableBuilder<bool>(
+                valueListenable: QuestTheater.curved,
+                builder: (_, curved, _) => ValueListenableBuilder<bool>(
+                  valueListenable: QuestTheater.cinema,
+                  builder: (_, cinema, _) => IconButton(
+                    onPressed: cinema ? null : QuestTheater.toggleCurve,
+                    tooltip: curved ? '切换到平面荧幕' : '切换到曲面荧幕',
+                    icon: Icon(
+                      curved
+                          ? Icons.panorama_wide_angle_rounded
+                          : Icons.rectangle_outlined,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
               ),

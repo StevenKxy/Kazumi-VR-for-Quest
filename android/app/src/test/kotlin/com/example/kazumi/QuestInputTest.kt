@@ -10,6 +10,259 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class QuestInputTest {
+    @Test fun atlasRetainsContrastAndOpacityAcrossAFullLightCycle() {
+        val atlas = CinemaAtlas(intArrayOf(0xff505050.toInt(), 0xffeeeeee.toInt(), -1))
+        for (shade in (255 downTo 82) + (82..255)) {
+            val buffer = atlas.shade(shade)
+            assertTrue(buffer.isDirect)
+            assertEquals(12, buffer.remaining())
+            assertEquals(shade, buffer.get(8).toInt() and 255)
+            assertTrue((buffer.get(0).toInt() and 255) < (buffer.get(4).toInt() and 255))
+            for (offset in 0..8 step 4) assertEquals(255, buffer.get(offset + 3).toInt() and 255)
+        }
+    }
+
+    @Test fun hallUsesNonDegenerateTextureCoordinatesAndFitsTheMobileMeshBudget() {
+        val room = CinemaGeometry()
+        val lights = CinemaGeometry()
+        CinemaHall.build(room, lights)
+        val seats = CinemaLayout.banks.map(CinemaHall::seating)
+        val backs = CinemaLayout.selectableRows.map(CinemaHall::centreBackrest)
+        for (geometry in listOf(room, lights) + seats + backs) {
+            val data = geometry.buffers()
+            assertTrue(data.colors.size in 1..65535)
+            assertTrue(data.uv.all { it in 0f..1f })
+            for (i in data.indices.indices step 3) {
+                val a = data.indices[i] * 2
+                val b = data.indices[i + 1] * 2
+                val c = data.indices[i + 2] * 2
+                val uv = data.uv
+                val area = (uv[b] - uv[a]) * (uv[c + 1] - uv[a + 1]) -
+                    (uv[c] - uv[a]) * (uv[b + 1] - uv[a + 1])
+                assertTrue(kotlin.math.abs(area) > .00001f)
+            }
+        }
+    }
+
+    @Test fun cinemaLocksDistanceAndSizeAndPlacesPanelsBelowAxis() {
+        val viewer = Vector3(1f, 1.6f, -2f)
+        val requested = ScreenFrame(Pose(Vector3(2f, 2f, 1f),
+            Quaternion.fromEuler(12f, 15f, 24f)), 2f, 2f, true)
+        val screen = CinemaLayout.screen(requested, viewer)
+        assertEquals(CinemaLayout.distance, (screen.pose.t - viewer).length(), .0001f)
+        assertEquals(16f/9f, screen.aspect, .0001f)
+        assertFalse(screen.curved)
+        assertEquals(requested.pose.q, screen.pose.q)
+        val axis = Quaternion.lookRotation((screen.pose.t - viewer).normalize(), screen.pose.up())
+        val local = Pose(viewer, axis).inverse()
+        val windows = (0..2).map { CinemaLayout.popup(screen, viewer, it) }
+        for (window in windows) {
+            val point = local * window.pose.t
+            assertTrue(point.y < 0f)
+            assertEquals(CinemaLayout.popupDistance, (window.pose.t - viewer).length(), .0001f)
+            assertEquals(.28f, window.width, .0001f)
+            assertEquals(.75f, window.aspect, .0001f)
+            assertEquals(1f, window.gripScale(1f), .0001f)
+            assertEquals(window.width, window.resize(1 to 1, Vector3(0f)).width, .0001f)
+            assertEquals(1f, window.copy(width = .222f).gripScale(1f), .0001f)
+        }
+        assertEquals(0f, (local * windows[0].pose.t).x, .0001f)
+        assertTrue((local * windows[1].pose.t).x < 0f)
+        assertTrue((local * windows[2].pose.t).x > 0f)
+    }
+
+    @Test fun cinemaPopupTopsStayBelowTheBigScreen() {
+        val viewer = Vector3(0f, 0f, 0f)
+        val screen = CinemaLayout.screen(ScreenFrame(Pose(Vector3(0f, 0f, 2f)), 2f, 1f), viewer)
+        val bottomSlope = -screen.height / (2f * CinemaLayout.distance)
+        for (slot in 0..2) {
+            val window = CinemaLayout.popup(screen, viewer, slot)
+            for (x in listOf(-.5f, .5f)) {
+                val top = window.pose * Vector3(window.width * x, window.height / 2f, 0f)
+                assertTrue(top.y / top.z < bottomSlope)
+            }
+        }
+    }
+
+    @Test fun threeSeatingBlocksPlaceViewerOnASeatAndKeepWindowsAboveTheFrontRow() {
+        assertEquals(listOf(-24..-9, -6..6, 9..24), CinemaLayout.banks)
+        assertEquals(.9f, CinemaLayout.seatSpacing, .0001f)
+        assertEquals(CinemaLayout.stageFloor, CinemaLayout.floorAt(CinemaLayout.rowZ(0)), .0001f)
+        val viewer = CinemaLayout.eye
+        val seatZ = CinemaLayout.rowZ(CinemaLayout.viewerRow)
+        assertEquals(.22f, viewer.z - seatZ, .0001f)
+        assertEquals(1.38f, viewer.y - CinemaLayout.floorAt(seatZ), .0001f)
+        val screen = CinemaLayout.atSeat(viewer, Pose().q)
+        val frontZ = CinemaLayout.rowZ(CinemaLayout.viewerRow - 1)
+        val frontBackZ = frontZ - .38f
+        val frontBackTop = CinemaLayout.floorAt(frontZ) + 1.106f
+        for (row in 0 until CinemaLayout.viewerRow) {
+            val z = CinemaLayout.rowZ(row)
+            val sightY = viewer.y + (-screen.height / 2 - viewer.y) * (z - .38f - viewer.z) / -viewer.z
+            assertTrue(sightY > CinemaLayout.floorAt(z) + 1.106f)
+        }
+        for (slot in 0..2) {
+            val window = CinemaLayout.popup(screen, viewer, slot)
+            for (x in listOf(-.5f, .5f)) {
+                for (y in listOf(-.5f, .5f)) {
+                    val corner = window.pose * Vector3(window.width * x, window.height * y, 0f)
+                    // In front of the row, the whole window clears the highest
+                    // backrest. Any closer corner is already on the viewer side.
+                    val fraction = (frontBackZ - viewer.z) / (corner.z - viewer.z)
+                    val clearanceY = viewer.y + (corner.y - viewer.y) * fraction
+                    assertTrue(corner.z < frontBackZ || clearanceY > frontBackTop + .1f)
+                    assertTrue(corner.y > frontBackTop + .1f)
+                }
+            }
+        }
+    }
+
+    @Test fun giantScreenAndBothSignsAreReachable() {
+        val viewer = Vector3(0f, 0f, 0f)
+        val screen = CinemaLayout.atSeat(viewer, Pose().q)
+        assertEquals(30f, screen.pose.t.length(), .0001f)
+        assertEquals(3f, Math.toDegrees(kotlin.math.atan2(screen.pose.t.y, screen.pose.t.z).toDouble()).toFloat(), .0001f)
+        assertEquals(40.75524f, screen.width, .0001f)
+        assertEquals(22.92483f, screen.height, .0001f)
+        assertEquals(2f, (CinemaLayout.surroundWidth - screen.width) / 2, .0001f)
+        val exit = CinemaLayout.exit(screen)
+        val lights = CinemaLayout.lightSwitch(screen)
+        assertTrue(exit.pose.t.x + exit.width / 2 < -screen.width / 2)
+        assertTrue(lights.pose.t.x - lights.width / 2 > screen.width / 2)
+        val rows = CinemaLayout.rowPanel(screen)
+        assertTrue(rows.pose.t.x - rows.width / 2 > screen.width / 2)
+        for (panel in listOf(screen, exit, lights, rows)) {
+            for (x in listOf(-.5f, 0f, .5f)) {
+                for (y in listOf(-.5f, 0f, .5f)) {
+                    val target = panel.pose * panel.pointAt(x * panel.width, y * panel.height)
+                    val ray = Pose(viewer, Quaternion.lookRotation(target.normalize(), screen.pose.up()))
+                    val hit = requireNotNull(panel.intersect(ray))
+                    assertEquals(x * panel.width, hit.x, .0002f)
+                    assertEquals(y * panel.height, hit.y, .0001f)
+                }
+            }
+        }
+    }
+
+    @Test fun rowSelectionStaysInBoundsAndSurvivesScreenRotation() {
+        assertEquals(listOf(18, 21, 24), CinemaLayout.selectableRows.toList())
+        assertEquals(18, CinemaLayout.validRow(19))
+        assertEquals(18, CinemaLayout.changeRow(18, -1))
+        assertEquals(24, CinemaLayout.changeRow(24, 1))
+        assertEquals(21, CinemaLayout.changeRow(18, CinemaLayout.rowButton(.83f)))
+        assertEquals(21, CinemaLayout.changeRow(24, CinemaLayout.rowButton(.1f)))
+        assertEquals(21, CinemaLayout.changeRow(21, CinemaLayout.rowButton(.5f)))
+        val viewer = Vector3(1f, 2f, -1f)
+        val rotation = Quaternion.fromEuler(31f, 15f, 20f)
+        for (row in CinemaLayout.selectableRows) {
+            val eye = CinemaLayout.eyeAt(row)
+            val frame = CinemaLayout.atSeat(viewer, rotation, row)
+            val locked = CinemaLayout.screen(frame, viewer, row)
+            assertEquals(0f, (locked.pose * eye - viewer).length(), .0001f)
+            for (index in 0 until row - 1) {
+                val z = CinemaLayout.rowZ(index)
+                val bottom = eye.y + (-frame.height / 2 - eye.y) * (z - .38f - eye.z) / -eye.z
+                assertTrue(bottom > CinemaLayout.floorAt(z) + 1.106f)
+            }
+            for (slot in 0..2) {
+                val popup = CinemaLayout.popup(locked, viewer, slot)
+                for (side in listOf(-.5f, .5f)) {
+                    val point = popup.pose * Vector3(popup.width * side, popup.height / 2, 0f)
+                    val ray = Pose(viewer, Quaternion.lookRotation((point - viewer).normalize(), locked.pose.up()))
+                    assertTrue(requireNotNull(locked.intersect(ray)).y < -locked.height / 2)
+                }
+            }
+        }
+    }
+
+    @Test fun fadeIsContinuousOnReversalAndStopsAtBothEndpoints() {
+        val fade = CinemaFade()
+        fade.target(true, 0L)
+        assertEquals(1f, fade.advance(0L), .0001f)
+        val half = fade.advance(450L)
+        assertEquals(.66f, half, .0001f)
+        fade.target(false, 450L)
+        assertEquals(half, fade.advance(450L), .0001f)
+        assertEquals(1f, fade.advance(1350L), .0001f)
+        assertFalse(fade.running)
+        fade.target(true, 1400L)
+        assertEquals(.32f, fade.advance(2300L), .0001f)
+        assertFalse(fade.running)
+    }
+
+    @Test fun manualLightChoiceSurvivesRepeatedPlayerUpdatesUntilNextTransition() {
+        val lights = CinemaLighting()
+        lights.update(true, true)
+        assertTrue(lights.dimmed)
+        lights.update(true, true, toggle = true)
+        lights.update(true, true)
+        assertFalse(lights.dimmed)
+        lights.update(true, false)
+        lights.update(true, false, toggle = true)
+        lights.update(true, false)
+        assertTrue(lights.dimmed)
+        lights.update(true, true)
+        lights.update(true, false)
+        assertFalse(lights.dimmed)
+        lights.update(true, false, toggle = true)
+        lights.update(false, false)
+        assertFalse(lights.dimmed)
+        lights.update(true, true)
+        assertTrue(lights.dimmed)
+    }
+
+    @Test fun cinemaMeshWindingFacesInsideRoomAndOutsideSeats() {
+        for (inside in listOf(false, true)) {
+            val geometry = CinemaGeometry()
+            geometry.box(0f, 0f, 0f, 2f, 4f, 6f, -1, inside = inside)
+            val data = geometry.buffers()
+            fun vector(values: FloatArray, index: Int): Vector3 {
+                val base = data.indices[index] * 3
+                return Vector3(values[base], values[base + 1], values[base + 2])
+            }
+            for (i in data.indices.indices step 3) {
+                val a = vector(data.positions, i)
+                val b = vector(data.positions, i + 1)
+                val c = vector(data.positions, i + 2)
+                val normal = (b - a).cross(c - a).normalize()
+                assertEquals(0f, (normal - vector(data.normals, i)).length(), .0001f)
+                assertEquals(inside, normal.dot(a) < 0f)
+            }
+        }
+    }
+
+    @Test fun mirroredStickCorrectionAndThresholdHysteresis() {
+        val tuning = ControllerTuning()
+        for (side in listOf(-1, 1)) {
+            val forward = StickMotion.speed(.8f * side, .6f, side * tuning.angle)
+            assertTrue(forward.y > 0f)
+            assertEquals(0f, forward.x, .0001f)
+            assertTrue(StickMotion.speed(.8f * side, .6f).y == 0f)
+        }
+        assertFalse(tuning.pressed(.085f, false))
+        assertTrue(tuning.pressed(.11f, false))
+        assertTrue(tuning.pressed(.085f, true))
+        assertFalse(tuning.pressed(.05f, true))
+        assertFalse(tuning.copy(threshold = 75).pressed(.6f, false))
+        assertTrue(tuning.filterAmount(.01f, .001f) < tuning.filterAmount(.01f, .1f))
+        assertEquals(1f, tuning.copy(smoothing = 0).filterAmount(.01f, 0f), .0001f)
+    }
+
+    @Test fun hapticsExcludeStickTravelAndTouchBits() {
+        val mask = ControllerTuning.tactileButtons
+        assertEquals(0, mask and (ButtonBits.ButtonThumbRU or ButtonBits.ButtonThumbRD or
+            ButtonBits.ButtonThumbLL or ButtonBits.ButtonThumbLR or ButtonBits.ButtonTriggerLTouch))
+        assertTrue(mask and ButtonBits.ButtonThumbRClick != 0)
+        assertTrue(mask and ButtonBits.ButtonSqueezeL != 0)
+    }
+
+    @Test fun hapticsDefaultToEnabledAndPreserveAnExplicitChoice() {
+        assertTrue(ControllerTuning().vibration)
+        assertTrue(ControllerTuning.from(emptyMap<String, Any>()).vibration)
+        assertTrue(ControllerTuning.from(mapOf("vibration" to true)).vibration)
+        assertFalse(ControllerTuning.from(mapOf("vibration" to false)).vibration)
+    }
+
     @Test fun stickSpeedIsLinearOutsideDeadZoneAndReturnsToNeutral() {
         val stick = StickMotion()
         assertTrue(stick.motion(ButtonBits.ButtonThumbRD).y < 0f)

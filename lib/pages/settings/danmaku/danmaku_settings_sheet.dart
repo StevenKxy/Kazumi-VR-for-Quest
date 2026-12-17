@@ -69,12 +69,14 @@ class DanmakuSettingsSheet extends StatefulWidget {
 class _DanmakuSettingsSheetState extends State<DanmakuSettingsSheet> {
   // The slider uses stored duration, before playback speed scales it.
   late double _duration;
+  late double _borderSize;
 
   DanmakuOption get _option => widget.danmakuController.option;
 
   @override
   void initState() {
     super.initState();
+    _borderSize = GStorage.getSetting(SettingsKeys.danmakuBorderSize);
     _duration = GStorage.getSetting(SettingsKeys.danmakuDuration);
   }
 
@@ -117,7 +119,40 @@ class _DanmakuSettingsSheetState extends State<DanmakuSettingsSheet> {
               padding: materialBottomSheetContentPadding,
               children: [
                 ContentSection.group(title: '显示效果', children: [
-                  if (QuestTheater.enabled) const QuestDanmakuTile(),
+                  if (QuestTheater.enabled) ...[
+                    const QuestDanmakuTile(),
+                    SettingsTile.switchTile(
+                      title: const Text('弹幕描边'),
+                      initialValue: _option.strokeWidth > 0,
+                      onToggle: (next) {
+                        final enabled = next ?? _option.strokeWidth == 0;
+                        _applyOption(_option.copyWith(strokeWidth: enabled ? _borderSize : 0));
+                        GStorage.putSetting(SettingsKeys.danmakuBorder, enabled);
+                      },
+                    ),
+                    if (_option.strokeWidth > 0)
+                      SettingsSliderTile(
+                        title: const Text('描边粗细'),
+                        value: _borderSize,
+                        valueLabel: _borderSize.toStringAsFixed(1),
+                        min: .1, max: 3, divisions: 29, decimals: 1,
+                        onChanged: (value) {
+                          _borderSize = (value * 10).round() / 10;
+                          _applyOption(_option.copyWith(strokeWidth: _borderSize));
+                          GStorage.putSetting(SettingsKeys.danmakuBorderSize, _borderSize);
+                        },
+                      ),
+                    SettingsSliderTile(
+                      title: const Text('字体字重'),
+                      value: _option.fontWeight.toDouble().clamp(1,9),
+                      valueLabel: '${_option.fontWeight}',
+                      min: 1, max: 9, divisions: 8,
+                      onChanged: (value) {
+                        _applyOption(_option.copyWith(fontWeight: value.round()));
+                        GStorage.putSetting(SettingsKeys.danmakuFontWeight, value.round());
+                      },
+                    ),
+                  ],
                   SettingsSliderTile(
                     title: Text('字体大小'),
                     value: _option.fontSize,

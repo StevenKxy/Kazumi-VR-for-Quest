@@ -22,12 +22,22 @@ class BangumiAvatar extends StatelessWidget {
       final pixels = (diameter * 2).ceil();
       return ClipOval(
         child: Image(
-          image: ResizeImage(CachedNetworkImageProvider(imageUrl), width: pixels, height: pixels),
+          image: ResizeImage(
+            CachedNetworkImageProvider(imageUrl),
+            width: pixels,
+            height: pixels,
+          ),
           width: diameter,
           height: diameter,
           fit: BoxFit.cover,
           filterQuality: FilterQuality.low,
-          errorBuilder: (_, _, _) => _fallback(),
+          errorBuilder: (_, error, _) {
+            KazumiLogger().w(
+              'BangumiAvatar: VR image load failed',
+              error: error,
+            );
+            return _fallback();
+          },
         ),
       );
     }

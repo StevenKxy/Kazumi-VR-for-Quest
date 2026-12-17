@@ -10,6 +10,7 @@ import 'package:media_kit/media_kit.dart';
 enum QuestEnvironment {
   passthrough('pass', '彩色透视'),
   dark('dark', '暗场'),
+  cinema('cinema', '沉浸影院'),
   lakeside('lakeside_night', '湖畔星夜'),
   dusk('qwantani_dusk_1', '山湖暮色'),
   forest('monks_forest', '林间小径'),
@@ -23,8 +24,9 @@ enum QuestEnvironment {
   static const panoramas = [lakeside, dusk, forest];
 
   Future<void> activate() {
+    if (this == cinema) return QuestTheater.setCinema(true);
     if (this == custom) return QuestTheater.pickPanorama();
-    if (modes.contains(this)) return QuestTheater.panel(id);
+    if (this == dark || this == passthrough) return QuestTheater.panel(id);
     return QuestTheater.channel.invokeMethod<void>('builtinPanorama', id);
   }
 }
@@ -36,7 +38,9 @@ class QuestTheater {
   static Future<void> Function()? onPause;
   static final layout = ValueNotifier<double>(16 / 9);
   static final curved = ValueNotifier(false);
+  static final cinema = ValueNotifier(false);
   static final environment = ValueNotifier(QuestEnvironment.passthrough);
+  static bool _cinemaAcknowledged = false;
 
   static Future<void> initialize() async {
     if (!Platform.isAndroid) return;
@@ -45,6 +49,10 @@ class QuestTheater {
       if (enabled) {
         channel.setMethodCallHandler((call) async {
           if (call.method == 'layout') layout.value = call.arguments as double;
+          if (call.method == 'cinema') cinema.value = call.arguments == true;
+          if (call.method == 'curveState') {
+            curved.value = call.arguments == true;
+          }
           if (call.method == 'environment') {
             environment.value = QuestEnvironment.values.firstWhere(
               (scene) => scene.id == call.arguments,
@@ -57,6 +65,8 @@ class QuestTheater {
           'preferences',
         );
         curved.value = state?['curved'] == true;
+        cinema.value = state?['cinema'] == true;
+        _cinemaAcknowledged = state?['cinemaAcknowledged'] == true;
         environment.value = QuestEnvironment.values.firstWhere(
           (scene) => scene.id == state?['environment'],
           orElse: () => QuestEnvironment.passthrough,
@@ -68,8 +78,38 @@ class QuestTheater {
   }
 
   static Future<void> toggleCurve() async {
+    if (cinema.value) return;
     final applied = await channel.invokeMethod<bool>('curve', !curved.value);
     if (applied != null) curved.value = applied;
+  }
+
+  static bool _changingCinema = false;
+
+  static Future<void> setCinema(bool enabled) async {
+    if (_changingCinema || cinema.value == enabled) return;
+    _changingCinema = true;
+    try {
+      var acknowledged = _cinemaAcknowledged;
+      if (enabled && !acknowledged) {
+        final remember = await KazumiDialog.show<bool>(
+          clickMaskDismiss: false,
+          builder: (_) => const QuestCinemaDialog(),
+        );
+        if (remember == null) return;
+        acknowledged = remember;
+      }
+      final applied = await channel.invokeMethod<bool>('cinema', {
+        'enabled': enabled,
+        'confirmed': enabled,
+        'acknowledged': acknowledged,
+      });
+      if (applied != null) {
+        cinema.value = applied;
+        _cinemaAcknowledged = acknowledged;
+      }
+    } finally {
+      _changingCinema = false;
+    }
   }
 
   static bool _centering = false;
@@ -147,6 +187,51 @@ class QuestTheater {
     _session = null;
     if (session != null) await channel.invokeMethod<void>('release', session);
   }
+}
+
+class QuestCinemaDialog extends StatefulWidget {
+  const QuestCinemaDialog({super.key});
+
+  @override
+  State<QuestCinemaDialog> createState() => _QuestCinemaDialogState();
+}
+
+class _QuestCinemaDialogState extends State<QuestCinemaDialog> {
+  bool _remember = false;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('进入沉浸影院'),
+    content: SizedBox(
+      width: 420,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text(
+            '影院会遮挡现实环境。请先确认周围安全，建议坐下使用，并保持系统安全边界开启。点击影厅荧幕左侧的 Exit 牌可退出影院。',
+          ),
+          const SizedBox(height: 16),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('我已了解风险，不再提示'),
+            value: _remember,
+            onChanged: (value) => setState(() => _remember = value == true),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => KazumiDialog.dismiss(context: context),
+        child: const Text('取消'),
+      ),
+      FilledButton(
+        onPressed: () =>
+            KazumiDialog.dismiss(context: context, popWith: _remember),
+        child: const Text('确认安全并进入'),
+      ),
+    ],
+  );
 }
 
 class QuestRecenterDialog extends StatefulWidget {

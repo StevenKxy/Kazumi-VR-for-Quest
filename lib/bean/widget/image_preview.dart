@@ -1,3 +1,4 @@
+import 'package:kazumi/pages/video/quest_side_panel.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -50,6 +51,12 @@ class ImageViewer extends StatefulWidget {
         (imageUrls.length > 1
             ? ImageViewer.heroTagFor(imageUrls[index], index)
             : imageUrls[index]);
+    if (QuestSidePanel.contains(context)) {
+      await Navigator.of(context).push<void>(MaterialPageRoute(
+        builder: (_) => ImageViewer(imageUrls: imageUrls, initialIndex: index, heroTag: effectiveHeroTag),
+      ));
+      return;
+    }
     await context.pushNamed(
       routePath,
       arguments: ImageViewerRouteArgs(
@@ -146,7 +153,11 @@ class _ImageViewerState extends State<ImageViewer> {
   }
 
   void _closePreview() {
-    context.pop();
+    if (QuestSidePanel.contains(context)) {
+      Navigator.of(context).pop();
+    } else {
+      context.pop();
+    }
   }
 
   Object _heroTagForIndex(int index) {

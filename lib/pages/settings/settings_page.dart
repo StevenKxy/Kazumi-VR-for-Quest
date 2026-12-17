@@ -44,7 +44,7 @@ List<_SettingsGroup> get _settingsGroups => [
       if (QuestTheater.enabled)
         const _SettingsCategory(
           label: '观看环境',
-          description: '彩色透视、暗场与全景背景',
+          description: '彩色透视、沉浸影院与全景背景',
           icon: Icons.panorama_rounded,
           path: '/settings/environment',
         ),
@@ -61,6 +61,13 @@ List<_SettingsGroup> get _settingsGroups => [
         icon: Icons.subtitles_rounded,
         path: '/settings/danmaku',
       ),
+      if (QuestTheater.enabled)
+        const _SettingsCategory(
+          label: '手柄设置',
+          description: '扳机阈值、按键震动、移动平滑度与摇杆校正',
+          icon: Icons.tune_rounded,
+          path: '/settings/quest-input',
+        ),
       _SettingsCategory(
         label: '手柄控制指南',
         description: '手柄操作、荧幕调整与空间观影',
