@@ -52,7 +52,7 @@ android {
         }
         targetSdkVersion flutter.targetSdkVersion
         versionCode flutterVersionCode.toInteger()
-        versionName "pre ${flutterVersionName}"
+        versionName flutterVersionName
     }
 
     // Opt in only for local builds. The unflavoured CI task still produces app-release.apk.

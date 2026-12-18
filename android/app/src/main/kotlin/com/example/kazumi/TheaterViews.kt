@@ -81,25 +81,50 @@ class QuestSideView(
     context: Context,
     private val pointer: (Int, Float, Float, Long) -> Unit,
 ) : View(context) {
-    private val full by lazy { Bitmap.createBitmap(720, 960, Bitmap.Config.ARGB_8888) }
-    private val scrolling by lazy { Bitmap.createBitmap(360, 480, Bitmap.Config.ARGB_8888) }
-    private var frame: Bitmap? = null
+    private val bitmaps = Array(2) { Bitmap.createBitmap(720, 960, Bitmap.Config.ARGB_8888) }
+    private var front = 0
+    private var pending = false
+    private var ready = false
     private val bounds = android.graphics.Rect()
     private val filter = Paint(Paint.FILTER_BITMAP_FLAG)
+    private var start = 0L
+    private var last = 0L
+    private var received = 0
+    private var drawn = 0
 
     fun update(bytes: ByteBuffer) {
-        val target = when (bytes.remaining()) {
-            720 * 960 * 4 -> full
-            360 * 480 * 4 -> scrolling
-            else -> return
+        val back = bitmaps[1 - front]
+        if (bytes.remaining() != back.byteCount) return
+        // Keep the last displayed bitmap stable while RenderThread consumes it.
+        back.copyPixelsFromBuffer(bytes)
+        val now = SystemClock.uptimeMillis()
+        if (now - last > 250L || start == 0L) {
+            start = now
+            received = 0
+            drawn = 0
         }
-        target.copyPixelsFromBuffer(bytes)
-        frame = target
-        invalidate()
+        last = now
+        received++
+        if (!pending) {
+            pending = true
+            invalidate()
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
-        val current = frame ?: return
+        if (pending) {
+            front = 1 - front
+            pending = false
+            ready = true
+            drawn++
+            val elapsed = SystemClock.uptimeMillis() - start
+            if (elapsed >= 1000L) {
+                android.util.Log.i("KazumiVR", "Side ${hashCode()} received=$received drawn=$drawn in ${elapsed}ms displayHz=${display?.refreshRate}")
+                start = 0L
+            }
+        }
+        if (!ready) return
+        val current = bitmaps[front]
         bounds.set(0, 0, width, height)
         canvas.drawBitmap(current, null, bounds, filter)
     }

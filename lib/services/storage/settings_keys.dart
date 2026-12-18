@@ -58,6 +58,21 @@ class SettingsKeys {
     true,
     group: SettingGroup.misc,
   );
+  static const autoQuestUpdates = SettingKey<bool>(
+    'autoQuestUpdates',
+    true,
+    group: SettingGroup.update,
+  );
+  static const lastUpstream = SettingKey<String>(
+    'lastKazumiVersion',
+    '',
+    group: SettingGroup.update,
+  );
+  static const ignoredUpstream = SettingKey<String>(
+    'ignoredKazumiVersion',
+    '',
+    group: SettingGroup.update,
+  );
   static const checkPluginUpdateOnStartup = SettingKey<bool>(
     'checkPluginUpdateOnStartup',
     true,
@@ -574,6 +589,9 @@ class SettingsKeys {
     hAenable,
     hardwareDecoder,
     searchEnhanceEnable,
+    autoQuestUpdates,
+    lastUpstream,
+    ignoredUpstream,
     checkPluginUpdateOnStartup,
     alwaysOntop,
     defaultPlaySpeed,

@@ -12,6 +12,7 @@ class UpdateSettingsPage extends StatefulWidget {
 }
 
 class _UpdateSettingsPageState extends State<UpdateSettingsPage> {
+  bool _auto = GStorage.getSetting(SettingsKeys.autoQuestUpdates);
   bool _pluginUpdate = GStorage.getSetting(
     SettingsKeys.checkPluginUpdateOnStartup,
   );
@@ -24,6 +25,15 @@ class _UpdateSettingsPageState extends State<UpdateSettingsPage> {
         SettingsSection(
           title: const Text('启动时检查更新'),
           tiles: [
+            SettingsTile.switchTile(
+              leading: Icons.system_update_alt,
+              title: const Text('应用更新'),
+              initialValue: _auto,
+              onToggle: (value) {
+                setState(() => _auto = value ?? !_auto);
+                GStorage.putSetting(SettingsKeys.autoQuestUpdates, _auto);
+              },
+            ),
             SettingsTile.switchTile(
               leading: Icons.extension_rounded,
               title: const Text('规则更新'),

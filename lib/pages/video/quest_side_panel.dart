@@ -14,6 +14,7 @@ enum QuestPanelKind {
   resolution,
   source,
   videoDetails,
+  ambient,
 }
 
 /// Keep each page and its Navigator alive until its own close button or B.
@@ -93,11 +94,11 @@ class _QuestSidePanelState extends State<QuestSidePanel> {
   final _key = GlobalKey();
   final _navigator = GlobalKey<NavigatorState>();
   double _aspectRatio = 0.75;
-  Timer? _timer;
-  bool _capturing = false;
+  int _inFlight = 0;
+  int _sequence = 0;
+  int _submitted = 0;
+  bool _scheduled = false;
   bool _dirty = false;
-  Timer? _scrollIdle;
-  final _sinceFrame = Stopwatch();
   BoxHitTestResult? _hit;
   Offset _position = Offset.zero;
   int _pointer = 0;
@@ -118,29 +119,24 @@ class _QuestSidePanelState extends State<QuestSidePanel> {
   void _scheduleCapture() {
     if (!mounted) return;
     _dirty = true;
-    if (_capturing || _timer != null) return;
-    final interval = _scrollIdle == null ? 42 : 28;
-    final delay = _sinceFrame.isRunning
-        ? (interval - _sinceFrame.elapsedMilliseconds).clamp(0, interval)
-        : 0;
-    _timer = Timer(Duration(milliseconds: delay), _capture);
+    if (_scheduled || _inFlight >= 2) return;
+    _scheduled = true;
+    scheduleMicrotask(_capture);
   }
 
+  // Enqueue rasterization and readback together. At most two frames can
+  // be live, including the single platform send. Drop stale completions.
+  Future<void> _transfer = Future<void>.value();
+
   Future<void> _capture() async {
-    _timer = null;
-    final boundary = _boundary;
-    if (!mounted || boundary == null || !boundary.attached) return;
+    _scheduled = false;
     _dirty = false;
-    _capturing = true;
-    _sinceFrame
-      ..reset()
-      ..start();
+    _inFlight++;
+    final sequence = ++_sequence;
     try {
-      // Reduce GPU readback and channel traffic during a scroll. Always
-      // repaint at full resolution when the last scrolling list settles.
-      final image = await boundary.toImage(
-        pixelRatio: _scrollIdle == null ? 2.0 : 1.0,
-      );
+      final boundary = _boundary;
+      if (!mounted || boundary == null || !boundary.attached) return;
+      final image = boundary.toImageSync(pixelRatio: 2.0);
       final ByteData? pixels;
       try {
         pixels = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
@@ -149,9 +145,13 @@ class _QuestSidePanelState extends State<QuestSidePanel> {
       }
       await _opened;
       if (!mounted || pixels == null) return;
-      await _frames.send(pixels);
+      await _transfer;
+      if (!mounted || sequence <= _submitted) return;
+      _submitted = sequence;
+      _transfer = _frames.send(pixels).then<void>((_) {});
+      await _transfer;
     } finally {
-      _capturing = false;
+      _inFlight--;
       if (_dirty) _scheduleCapture();
     }
   }
@@ -246,8 +246,6 @@ class _QuestSidePanelState extends State<QuestSidePanel> {
 
   @override
   void dispose() {
-    _timer?.cancel();
-    _scrollIdle?.cancel();
     _cancel();
     _windows.remove(_id);
     if (_windows.isEmpty) _channel.setMethodCallHandler(null);
@@ -271,23 +269,11 @@ class _QuestSidePanelState extends State<QuestSidePanel> {
             aspectRatio: _aspectRatio,
             contentScale: .875,
             child: Material(
-              child: NotificationListener<ScrollUpdateNotification>(
-                onNotification: (notification) {
-                  _scrollIdle?.cancel();
-                  _scrollIdle = Timer(const Duration(milliseconds: 120), () {
-                    _scrollIdle = null;
-                    _scheduleCapture();
-                  });
-                  return false;
-                },
-                // Keep the host View available to text input. Dialogs and
-                // image previews explicitly use this window's Navigator.
-                child: Navigator(
-                  key: _navigator,
-                  requestFocus: false,
-                  onGenerateRoute: (_) =>
-                      MaterialPageRoute(builder: widget.builder),
-                ),
+              child: Navigator(
+                key: _navigator,
+                requestFocus: false,
+                onGenerateRoute: (_) =>
+                    MaterialPageRoute(builder: widget.builder),
               ),
             ),
           ),
@@ -343,10 +329,10 @@ class _PanelLayer extends OffsetLayer {
   }
 
   @override
-  Future<ui.Image> toImage(Rect bounds, {double pixelRatio = 1.0}) {
+  ui.Image toImageSync(Rect bounds, {double pixelRatio = 1.0}) {
     _reading = true;
     try {
-      return super.toImage(bounds, pixelRatio: pixelRatio);
+      return super.toImageSync(bounds, pixelRatio: pixelRatio);
     } finally {
       _reading = false;
     }

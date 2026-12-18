@@ -48,6 +48,7 @@ class PlayerItemPanel extends StatefulWidget {
     required this.panelVisibilityController,
     this.onToggleSidePanel,
     this.onShowInfo,
+    this.onShowAmbientSettings,
     this.onShowDanmakuSettings,
     required this.keyboardFocus,
     required this.acquirePlayerPanelHold,
@@ -68,6 +69,7 @@ class PlayerItemPanel extends StatefulWidget {
   final VoidCallback showDanmakuSwitch;
   final VoidCallback? onToggleSidePanel;
   final VoidCallback? onShowInfo;
+  final VoidCallback? onShowAmbientSettings;
   final VoidCallback? onShowDanmakuSettings;
   final VoidCallback handleFullscreen;
   final Future<void> Function() enterAndroidPictureInPicture;
@@ -919,6 +921,20 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
               ),
             if (QuestTheater.enabled)
               ValueListenableBuilder<bool>(
+                valueListenable: QuestTheater.ambient,
+                builder: (_, enabled, _) => IconButton(
+                  tooltip: '环境光设置',
+                  onPressed: widget.onShowAmbientSettings,
+                  icon: Icon(
+                    enabled ? Icons.lightbulb : Icons.lightbulb_outline,
+                    color: enabled
+                        ? Theme.of(context).colorScheme.primary
+                        : Colors.white,
+                  ),
+                ),
+              ),
+            if (QuestTheater.enabled)
+              ValueListenableBuilder<bool>(
                 valueListenable: QuestTheater.cinema,
                 builder: (_, enabled, _) => IconButton(
                   onPressed: () => QuestTheater.setCinema(!enabled),
@@ -938,12 +954,12 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
                   valueListenable: QuestTheater.cinema,
                   builder: (_, cinema, _) => IconButton(
                     onPressed: cinema ? null : QuestTheater.toggleCurve,
-                    tooltip: curved ? '切换到平面荧幕' : '切换到曲面荧幕',
+                    tooltip: cinema ? null : (curved ? '切换到平面荧幕' : '切换到曲面荧幕'),
                     icon: Icon(
                       curved
                           ? Icons.panorama_wide_angle_rounded
                           : Icons.rectangle_outlined,
-                      color: Colors.white,
+                      color: cinema ? Colors.white38 : Colors.white,
                     ),
                   ),
                 ),

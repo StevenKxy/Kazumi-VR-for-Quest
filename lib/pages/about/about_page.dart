@@ -1,3 +1,4 @@
+import 'package:kazumi/services/quest_updates.dart';
 import 'package:flutter/material.dart';
 
 import 'package:kazumi/bean/settings/settings_detail_scaffold.dart';
@@ -160,6 +161,11 @@ class _ProjectHeader extends StatelessWidget {
             runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              FilledButton.tonalIcon(
+                icon: const Icon(Icons.system_update_alt),
+                label: const Text('检查更新'),
+                onPressed: () => QuestUpdates.check(context, manual: true),
+              ),
               TextButton(
                 style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
                 onPressed: () => openAboutLink(

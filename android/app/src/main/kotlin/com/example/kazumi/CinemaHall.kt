@@ -9,7 +9,7 @@ internal object CinemaHall {
     private const val width = CinemaLayout.surroundWidth
     private const val halfWidth = width / 2
     private const val bayCount = 16
-    private const val roomDepth = bayCount * 2.87f
+    const val roomDepth = bayCount * 2.87f
     private val black = 0xff020305.toInt()
     private val graphite = 0xff090a10.toInt()
     private val brass = 0xff694026.toInt()

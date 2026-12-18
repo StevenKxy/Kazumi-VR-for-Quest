@@ -1,8 +1,10 @@
 <resources>
     <item name="library_panel" type="id" />
     <item name="side_panel" type="id" />
+    <item name="ambient_panel" type="id" />
     <item name="overlay_panel" type="id" />
     <item name="guide_panel" type="id" />
+    <item name="cinema_front" type="id" />
     <item name="cinema_exit" type="id" />
     <item name="cinema_lights" type="id" />
     <item name="cinema_row" type="id" />

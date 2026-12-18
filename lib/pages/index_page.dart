@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:kazumi/services/quest_updates.dart';
 import 'package:kazumi/pages/menu/menu.dart';
 import 'package:kazumi/services/deep_links/app_deep_links.dart';
 
@@ -18,6 +20,7 @@ class _IndexPageState extends State<IndexPage> with WidgetsBindingObserver {
     // Startup and onboarding both end here; earlier pushes would be cleared.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       AppDeepLinks().markReady();
+      if (mounted) unawaited(QuestUpdates.check(context));
     });
   }
 

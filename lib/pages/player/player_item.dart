@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:kazumi/bean/settings/settings_list.dart';
 import 'dart:io';
 import 'package:kazumi/services/platform/quest_theater.dart';
 import 'package:kazumi/services/platform/quest_danmaku.dart';
@@ -139,6 +140,49 @@ class _PlayerItemState extends State<PlayerItem>
   PlayerPanelHold? _progressBarDragHold;
   PointerDeviceKind? _lastTapPointerKind;
   PointerDeviceKind? _lastDoubleTapPointerKind;
+  int _tapZone = 0;
+  bool _seekRight = false;
+  Timer? _seekHint;
+  Duration? _seekTarget;
+  Object? _seekPlayer;
+  int _seekSeconds = 0;
+
+  void _questSkip() {
+    final playback = playerController.playback;
+    final duration = playback.playerDuration;
+    if (duration <= Duration.zero ||
+        playback.mediaPlayer == null ||
+        _openPlayerMenuCount > 0 ||
+        playerController.seeking.hasActiveInteractiveSeek ||
+        playerController.panel.lockPanel)
+      return;
+    final continuing =
+        identical(_seekPlayer, playback.mediaPlayer) && _seekTarget != null;
+    final start = continuing ? _seekTarget! : playback.playerPosition;
+    final step = _seekRight ? 10 : -10;
+    final target = Duration(
+      milliseconds: (start.inMilliseconds + step * 1000)
+          .clamp(0, duration.inMilliseconds)
+          .toInt(),
+    );
+    final delta = (target - start).inMicroseconds / 1000000;
+    _seekHint?.cancel();
+    setState(() {
+      _seekPlayer = playback.mediaPlayer;
+      _seekTarget = target;
+      _seekSeconds =
+          (continuing && _seekSeconds.sign == step.sign ? _seekSeconds : 0) +
+          delta.round();
+    });
+    if (target != start) unawaited(playerController.seek(target));
+    _seekHint = Timer(const Duration(milliseconds: 850), () {
+      if (mounted)
+        setState(() {
+          _seekTarget = null;
+          _seekPlayer = null;
+        });
+    });
+  }
 
   late final AnimationController _panelVisibilityController;
   late final AnimationController _screenshotFeedbackController;
@@ -514,12 +558,25 @@ class _PlayerItemState extends State<PlayerItem>
   }
 
   void _handleDoubleTap(PointerDeviceKind? pointerKind) {
-    if (!QuestTheater.enabled &&
-        shouldToggleFullscreenOnDoubleTap(
-          isDesktop: isDesktop(),
-          isPip: videoPageController.isPip,
-          pointerKind: pointerKind,
-        )) {
+    if (QuestTheater.enabled) {
+      if (_tapZone == 0) {
+        if (_openPlayerMenuCount == 0 &&
+            !playerController.seeking.hasActiveInteractiveSeek) {
+          _seekHint?.cancel();
+          setState(() => _seekTarget = null);
+          playerController.playOrPause();
+        }
+      } else {
+        _seekRight = _tapZone > 0;
+        _questSkip();
+      }
+      return;
+    }
+    if (shouldToggleFullscreenOnDoubleTap(
+      isDesktop: isDesktop(),
+      isPip: videoPageController.isPip,
+      pointerKind: pointerKind,
+    )) {
       handleFullscreen();
       return;
     }
@@ -889,6 +946,85 @@ class _PlayerItemState extends State<PlayerItem>
       return;
     }
     _screenshotFeedbackController.forward(from: 0);
+  }
+
+  void _showAmbientSettings() {
+    _questSettings.currentState?.open(
+      QuestPanelKind.ambient,
+      (close) => Scaffold(
+        appBar: AppBar(
+          automaticallyImplyLeading: false,
+          title: const Text('环境光'),
+          actions: [
+            IconButton(
+              onPressed: close,
+              tooltip: '关闭窗口',
+              icon: const Icon(Icons.close),
+            ),
+          ],
+        ),
+        body: ListView(
+          children: [
+            ValueListenableBuilder<bool>(
+              valueListenable: QuestTheater.ambient,
+              builder: (_, enabled, _) => SwitchListTile(
+                title: const Text('视频环境光'),
+                value: enabled,
+                onChanged: QuestTheater.setAmbient,
+              ),
+            ),
+            ValueListenableBuilder<bool>(
+              valueListenable: QuestTheater.lockVideoAspect,
+              builder: (_, locked, _) => SwitchListTile(
+                title: const Text('同步锁定长宽比'),
+                value: locked,
+                onChanged: QuestTheater.setVideoAspectLock,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Text(
+                '建议开启。仅在开启环境光时锁定视频比例。',
+                softWrap: true,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+            ValueListenableBuilder<int>(
+              valueListenable: QuestTheater.ambientStrength,
+              builder: (_, level, _) => SettingsSliderTile(
+                title: const Text('发散强度'),
+                value: level.toDouble(),
+                valueLabel: '$level%',
+                min: 0,
+                max: 100,
+                divisions: 100,
+                onChanged: QuestTheater.setAmbientStrength,
+                onChangeEnd: (value) =>
+                    QuestTheater.setAmbientStrength(value, save: true),
+              ),
+            ),
+            ValueListenableBuilder<double>(
+              valueListenable: QuestTheater.featherWidth,
+              builder: (_, width, _) => SettingsSliderTile(
+                title: const Text('羽化范围'),
+                value: width,
+                valueLabel: '${width.toStringAsFixed(1)}%',
+                min: 0,
+                max: 6,
+                divisions: 60,
+                onChanged: QuestTheater.setFeatherWidth,
+                onChangeEnd: (value) =>
+                    QuestTheater.setFeatherWidth(value, save: true),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('羽化范围按画面短边的百分比计算，仅在非影院模式下生效。调高强度可扩大荧幕周围的光晕，并增强影院内的反射光。'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _showQuestDanmakuSettings() {
@@ -1495,6 +1631,7 @@ class _PlayerItemState extends State<PlayerItem>
 
   @override
   void dispose() {
+    _seekHint?.cancel();
     if (QuestTheater.enabled) {
       _questDanmaku?.dispose();
       _danmakuModeChanges?.cancel();
@@ -1606,6 +1743,19 @@ class _PlayerItemState extends State<PlayerItem>
                             ? null
                             : (details) {
                                 _lastDoubleTapPointerKind = details.kind;
+                                _tapZone = 0;
+                                final box = _videoSurfaceKey.currentContext
+                                    ?.findRenderObject();
+                                if (box is RenderBox &&
+                                    box.hasSize &&
+                                    box.size.width > 0) {
+                                  final x =
+                                      box
+                                          .globalToLocal(details.globalPosition)
+                                          .dx /
+                                      box.size.width;
+                                  _tapZone = x < .2 ? -1 : (x >= .8 ? 1 : 0);
+                                }
                               },
                         onDoubleTap: (playerController.panel.lockPanel)
                             ? null
@@ -1643,6 +1793,51 @@ class _PlayerItemState extends State<PlayerItem>
                           height: double.infinity,
                         ),
                       ),
+                      if (_seekTarget != null &&
+                          identical(
+                            _seekPlayer,
+                            playerController.playback.mediaPlayer,
+                          ))
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: Align(
+                              alignment: Alignment(_seekRight ? .65 : -.65, 0),
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: Colors.black54,
+                                  borderRadius: BorderRadius.circular(24),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 18,
+                                    vertical: 10,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        _seekRight
+                                            ? Icons.forward_10
+                                            : Icons.replay_10,
+                                        color: Colors.white,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        _seekSeconds == 0
+                                            ? (_seekRight ? '已到结尾' : '已到开头')
+                                            : '${_seekSeconds > 0 ? "+" : ""}$_seekSeconds 秒',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 16,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       if (!QuestTheater.enabled)
                         Positioned.fill(
                           child: DanmakuScreen(
@@ -1673,6 +1868,7 @@ class _PlayerItemState extends State<PlayerItem>
                               showDanmakuSwitch: showDanmakuSwitch,
                               onToggleSidePanel: widget.onToggleSidePanel,
                               onShowInfo: widget.onShowInfo,
+                              onShowAmbientSettings: _showAmbientSettings,
                               onShowDanmakuSettings: QuestTheater.enabled
                                   ? _showQuestDanmakuSettings
                                   : null,

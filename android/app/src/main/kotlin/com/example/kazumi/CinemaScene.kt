@@ -64,19 +64,44 @@ internal class CinemaFade {
 }
 
 /** The atlas is monochrome. Preserve its detail at every light level and keep alpha opaque. */
-internal class CinemaAtlas(pixels: IntArray) {
+internal object CinemaSpill {
+    const val bands = 13
+    const val reach = CinemaHall.roomDepth * .7f
+
+    fun band(z: Float): Int =
+        ((-z / reach).coerceIn(0f, 1f) * (bands - 1) + .5f).toInt()
+
+    fun gain(index: Int): Float {
+        val t = index.toFloat() / (bands - 1)
+        return .8f * (1f - t * t * (3f - 2f * t))
+    }
+}
+
+// Pack copies horizontally to preserve the mirrored vertical texture origin.
+internal class CinemaAtlas(pixels: IntArray, private val bands: Int = 1) {
     private val luminance = ByteArray(pixels.size) { (pixels[it] and 255).toByte() }
     private val palette = IntArray(256)
-    private val rgba = IntArray(pixels.size)
-    private val buffer = ByteBuffer.allocateDirect(pixels.size * 4).order(ByteOrder.nativeOrder())
+    private val rgba = IntArray(pixels.size * bands)
+    private val buffer = ByteBuffer.allocateDirect(rgba.size * 4).order(ByteOrder.nativeOrder())
     private val words = buffer.asIntBuffer()
 
-    fun shade(level: Int): ByteBuffer {
-        for (i in palette.indices) {
-            val value = (i * level + 127) / 255
-            palette[i] = 0xff000000.toInt() or (value * 0x010101)
+    fun shade(level: Int, tint: Int = 0, strength: Int = 0): ByteBuffer {
+        val side = kotlin.math.sqrt(luminance.size.toDouble()).toInt()
+        for (band in 0 until bands) {
+            val energy = strength * CinemaSpill.gain(band)
+            for (i in palette.indices) {
+                val value = (i * level + 127) / 255
+                // Add reflected light independently of the house-light fade.
+                fun channel(shift: Int) = minOf(255, value +
+                    ((i + 48) * ((tint ushr shift) and 255) * energy / 14000f).toInt())
+                palette[i] = 0xff000000.toInt() or channel(16) or (channel(8) shl 8) or (channel(0) shl 16)
+            }
+            var dest = band * side
+            for (i in luminance.indices) {
+                rgba[dest++] = palette[luminance[i].toInt() and 255]
+                if (bands > 1 && (i + 1) % side == 0) dest += (bands - 1) * side
+            }
         }
-        for (i in luminance.indices) rgba[i] = palette[luminance[i].toInt() and 255]
         words.rewind()
         words.put(rgba)
         buffer.rewind()
@@ -86,23 +111,24 @@ internal class CinemaAtlas(pixels: IntArray) {
 
 /** Keep the material and sampler bound while dimming the room. The aisle lights have a separate texture. */
 internal class CinemaScene(context: Context, scene: Scene, objects: SceneObjectSystem) {
-    private val size = 512
+    private val size = 256
+    private val atlasWidth = size * CinemaSpill.bands
     private val atlas = BitmapFactory.decodeResource(context.resources, R.drawable.cinema_surfaces,
         BitmapFactory.Options().apply {
             inScaled = false
-            inSampleSize = 2
+            inSampleSize = 4
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }).let { bitmap ->
         try {
             require(bitmap.width == size && bitmap.height == size)
             val pixels = IntArray(size * size)
             bitmap.getPixels(pixels, 0, size, 0, 0, size, size)
-            CinemaAtlas(pixels)
+            CinemaAtlas(pixels, CinemaSpill.bands)
         } finally {
             bitmap.recycle()
         }
     }
-    private val surfaces = SceneTexture(size, size, 1)
+    private val surfaces = SceneTexture(atlasWidth, size, 1)
     private val aisle = SceneTexture(Color.valueOf(Color.WHITE))
     private fun material(texture: SceneTexture) = SceneMaterial(texture).apply {
         setUnlit(true)
@@ -122,8 +148,8 @@ internal class CinemaScene(context: Context, scene: Scene, objects: SceneObjectS
 
     init {
         try {
-            surfaces.update(atlas.shade(255), size, size, size * 4)
-            Log.i("KazumiVR", "Cinema atlas uploaded ${size}x$size RGBA")
+            surfaces.update(atlas.shade(255), atlasWidth, size, atlasWidth * 4)
+            Log.i("KazumiVR", "Cinema atlas uploaded ${atlasWidth}x$size RGBA")
             build(scene, objects)
         } catch (error: Exception) {
             destroy()
@@ -167,18 +193,35 @@ internal class CinemaScene(context: Context, scene: Scene, objects: SceneObjectS
         fade.target(dim, SystemClock.uptimeMillis())
     }
 
+    private var tint = 0
+    private var uploadedTint = 0
+
+    private var strength = 0
+    private var uploadedStrength = 0
+
+    fun reflect(colors: IntArray?, level: Int) {
+        strength = if (colors == null) 0 else level
+        tint = if (colors == null) 0 else Color.rgb(
+            colors.sumOf { Color.red(it) } / colors.size,
+            colors.sumOf { Color.green(it) } / colors.size,
+            colors.sumOf { Color.blue(it) } / colors.size)
+    }
+
     fun advanceLights() {
-        if (!fade.running) return
+        if (!fade.running && uploadedTint == tint && strength == uploadedStrength) return
         val now = SystemClock.uptimeMillis()
         if (now - lastUpload < 20L) return
         val shade = (fade.advance(now) * 255f + .5f).toInt()
-        if (shade != lastShade) {
-            surfaces.update(atlas.shade(shade), size, size, size * 4)
+        val fading = fade.running || shade != lastShade
+        if (shade != lastShade || uploadedTint != tint || strength != uploadedStrength) {
+            uploadedStrength = strength
+            uploadedTint = tint
+            surfaces.update(atlas.shade(shade, tint, strength), atlasWidth, size, atlasWidth * 4)
             lastUpload = now
             lastShade = shade
             uploads++
         }
-        if (!fade.running) Log.i("KazumiVR", "Cinema fade shade=$shade uploads=$uploads")
+        if (fading && !fade.running) Log.i("KazumiVR", "Cinema fade shade=$shade uploads=$uploads")
     }
 
     fun destroy() {
@@ -233,6 +276,7 @@ internal class CinemaGeometry {
         var vertex = 0
         var index = 0
         for (box in boxes) {
+            val band = CinemaSpill.band(box.z)
             val tile = box.surface.ordinal
             val u = (tile % 4) * .25f + 9f / 1024f
             val v = (tile / 4) * .25f + 9f / 1024f
@@ -262,7 +306,7 @@ internal class CinemaGeometry {
                             result.normals[base] = kotlin.math.cos(angle)
                             result.normals[base + 1] = kotlin.math.sin(angle)
                         }
-                        result.uv[vertex * 2] = u + span * (if (ring < 2) a else i / 8f)
+                        result.uv[vertex * 2] = (band + u + span * (if (ring < 2) a else i / 8f)) / CinemaSpill.bands
                         result.uv[vertex * 2 + 1] = v + span * (if (ring < 2) b else (side + 1) / 2)
                         val brightness = if (ring < 2) .35f + .55f * b else .22f + .78f * b
                         result.colors[vertex++] = shadeColor(box.color, brightness)
@@ -307,7 +351,7 @@ internal class CinemaGeometry {
                     // Keep timber vertical on both the end walls and side walls.
                     val horizontal = if (face == 2 || face == 3) 4 else 1
                     val vertical = if (face >= 4) 4 else 2
-                    result.uv[vertex * 2] = if (corner and horizontal == 0) u else u + span
+                    result.uv[vertex * 2] = (band + (if (corner and horizontal == 0) u else u + span)) / CinemaSpill.bands
                     result.uv[vertex * 2 + 1] = if (corner and vertical == 0) v else v + span
                     result.colors[vertex++] = if (corner and 2 == 0) lower else shaded
                 }

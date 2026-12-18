@@ -51,6 +51,7 @@ class TheaterActivity : AppSystemActivity() {
     private var cinemaScene: CinemaScene? = null
     private var cinemaBlackout = false
     private var cinemaRestore: ScreenFrame? = null
+    private lateinit var cinemaFront: Entity
     private lateinit var cinemaExit: Entity
     private lateinit var cinemaLights: Entity
     private lateinit var rowPanel: Entity
@@ -94,11 +95,69 @@ class TheaterActivity : AppSystemActivity() {
     fun lockedScreen(panel: Entity) = panel == library && cinema
 
     private var overlay: TheaterOverlay? = null
+    private var ambientEnabled = false
+    private var strength = 65
+    private var focused = false
+    private var glow: Entity? = null
+    private var glowObject: PanelSceneObject? = null
+    private var glowView: AmbientView? = null
+    private var lightColors: IntArray? = null
+    private val sampler = AmbientSampler({ main.get()?.window }) { colors ->
+        lightColors = colors
+        if (cinema) cinemaScene?.reflect(colors, strength) else {
+            glowView?.illuminate(colors, strength)
+            setFeather(strength > 0)
+            glow?.setComponent(Visible(true))
+        }
+    }
+
+    private var feather = false
+    private fun setFeather(enabled: Boolean) {
+        if (feather == enabled) return
+        feather = enabled
+        channel?.invokeMethod("feather", enabled)
+    }
+
+    private fun glowConfig() = ui(3.24f, curveHeight * 1.8f, 576, 324,
+        if (curved) SCREEN_ARC * 1.8f else 0f)
+
+    private fun placeGlow() {
+        if (!cinema && ambientEnabled) glow?.setComponents(listOf(
+            Transform(frame.layerPose()), Scale(mainScale(frame.width, frame.height))))
+    }
+
+    private fun syncAmbient() {
+        val enabled = activeSession != 0 && ambientEnabled && ratio > 0f
+        if (!enabled) lightColors = null
+        if (enabled && !cinema && glow == null) {
+            glow = Entity.create(Panel(R.id.ambient_panel, MeshCollision.NoCollision),
+                Transform(frame.layerPose()), Scale(mainScale(frame.width, frame.height)), Visible(false))
+        }
+        placeGlow()
+        glow?.setComponent(Visible(enabled && !cinema && lightColors != null))
+        setFeather(enabled && !cinema && lightColors != null && strength > 0)
+        if (!cinema) lightColors?.let { glowView?.illuminate(it, strength) }
+        cinemaScene?.reflect(if (cinema) lightColors else null, strength)
+        sampler.run(enabled && focused && lastPlayback?.argument<Boolean>("playing") == true &&
+            lastPlayback?.argument<Boolean>("buffering") != true, clear = !enabled)
+    }
+
     private var overlayActive = false
     private var sessionNumber = 0
     private var firstBullet = true
     private var activeSession = 0
     private var ratio = 0f
+    private var lockVideoAspect = false
+
+    fun videoAspectFor(panel: Entity): Float =
+        if (panel == library && !cinema && ambientEnabled && lockVideoAspect && activeSession != 0) ratio else 0f
+
+    private fun syncVideoAspectLock() {
+        val aspect = videoAspectFor(library)
+        if (aspect <= 0f) return
+        finishMovieResize()
+        updateFrame(library, frame.fitAspect(aspect))
+    }
     private val initialFrame = ScreenFrame(Pose(Vector3(0f, 0f, 2.4f)), 1.8f, 1.0125f)
     private var frame = initialFrame
     private data class CenterPreview(val anchor: Pose, val original: ScreenFrame, var settings: Recenter)
@@ -157,6 +216,7 @@ class TheaterActivity : AppSystemActivity() {
             sideScale(next)
         } else {
             frame = next
+            placeGlow()
             if (curved && abs(1.8f / next.aspect - curveHeight) > .0001f) reshapePlayback()
             if (ratio > 0) placeOverlay()
             mainScale(next.width, next.height)
@@ -186,6 +246,7 @@ class TheaterActivity : AppSystemActivity() {
 
     private fun showCinema(visible: Boolean) {
         cinemaScene?.show(visible, cinemaRow)
+        cinemaFront.setComponent(Visible(visible))
         cinemaExit.setComponent(Visible(visible))
         cinemaLights.setComponent(Visible(visible))
         rowPanel.setComponent(Visible(visible))
@@ -253,7 +314,8 @@ class TheaterActivity : AppSystemActivity() {
         input = PanelInputOptions(clickButtons = 0),
         shape = if (arc > 0f) CylinderShapeOptions(radius = width / arc, width = width, height = height)
             else QuadShapeOptions(width = width, height = height),
-        display = DpDisplayOptions(width = px.toFloat(), height = py.toFloat(), dpi = dpi),
+        // Callers specify texture pixels. Spatial SDK scales dp by dpi / 160.
+        display = DpDisplayOptions(width = px * 160f / dpi, height = py * 160f / dpi, dpi = dpi),
         rendering = UIPanelRenderOptions(PanelRenderMode.Layer(PanelShapeLayerBlendType.ALPHA_BLEND)),
     )
 
@@ -268,6 +330,7 @@ class TheaterActivity : AppSystemActivity() {
         libraryObject?.reshape(ui(1.8f, curveHeight, 1920, 1080, arc, 360).toPanelConfigOptions())
         val overlayConfig = if (curved) ui(2.25f, curveHeight, 1920, 864, arc * 1.25f)
             else ui(1f, 1f, 1920, 864)
+        glowObject?.reshape(glowConfig().toPanelConfigOptions())
         overlayObject?.reshape(overlayConfig.toPanelConfigOptions())
         overlayObject?.layer?.setZIndex(1)
     }
@@ -286,6 +349,13 @@ class TheaterActivity : AppSystemActivity() {
     }
 
     override fun registerPanels(): List<PanelRegistration> = listOf(
+        ViewPanelRegistration(
+            R.id.cinema_front,
+            // A passive SDK ray target behind the screen and signs. Keep it
+            // out of pointerPanels so the blank wall never handles clicks.
+            dynamicViewCreator = { _, context -> android.view.View(context) },
+            settingsCreator = { ui(CinemaLayout.surroundWidth + 7f, 32f, 256, 160) },
+        ),
         ViewPanelRegistration(
             R.id.cinema_row,
             dynamicViewCreator = { _, context ->
@@ -310,6 +380,18 @@ class TheaterActivity : AppSystemActivity() {
                 }
             },
             settingsCreator = { ui(CinemaLayout.signWidth, CinemaLayout.signHeight, 420, 168) },
+        ),
+        ViewPanelRegistration(
+            R.id.ambient_panel,
+            dynamicViewCreator = { _, context -> AmbientView(context).also { view ->
+                glowView = view
+                lightColors?.let { view.illuminate(it, strength) }
+            } },
+            settingsCreator = { glowConfig() },
+            panelSetupWithRootView = { _, panel, _ ->
+                glowObject = panel
+                panel.layer?.setZIndex(-1)
+            },
         ),
         ActivityPanelRegistration(
             R.id.library_panel,
@@ -374,10 +456,14 @@ class TheaterActivity : AppSystemActivity() {
             Transform(), Scale(), Visible(false))
         overlayPanel = Entity.create(Panel(R.id.overlay_panel, MeshCollision.NoCollision),
             Transform(), Scale(), Visible(false))
+        cinemaFront = Entity.create(Panel(R.id.cinema_front), Transform(), Visible(false))
         cinemaExit = Entity.create(Panel(R.id.cinema_exit), Transform(), Visible(false))
         cinemaLights = Entity.create(Panel(R.id.cinema_lights), Transform(), Visible(false))
         cinemaRow = CinemaLayout.validRow(preferences.getInt("cinemaRow", CinemaLayout.firstRow))
         rowPanel = Entity.create(Panel(R.id.cinema_row), Transform(), Visible(false))
+        lockVideoAspect = preferences.getBoolean("lockVideoAspect", false)
+        ambientEnabled = preferences.getBoolean("ambient", false)
+        strength = preferences.getInt("ambientStrength", 65).coerceIn(0, 100)
         tuning = ControllerTuning.from(preferences.all)
         gestures = ScreenGesture(this, library)
         systemManager.registerSystem(gestures)
@@ -734,6 +820,7 @@ class TheaterActivity : AppSystemActivity() {
         overlayPanel.setComponent(Visible(false))
         overlay?.clear()
         ratio = 0f
+        syncAmbient()
     }
 
     // A route may own several players during retries or episode changes.
@@ -770,6 +857,7 @@ class TheaterActivity : AppSystemActivity() {
 
     private fun placeCinema() {
         cinemaScene?.place(frame.pose)
+        cinemaFront.setComponent(Transform(frame.pose * Pose(Vector3(0f, 0f, .04f))))
         cinemaExit.setComponent(Transform(CinemaLayout.exit(frame).pose))
         cinemaLights.setComponent(Transform(CinemaLayout.lightSwitch(frame).pose))
         rowPanel.setComponent(Transform(CinemaLayout.rowPanel(frame).pose))
@@ -825,11 +913,13 @@ class TheaterActivity : AppSystemActivity() {
             val pose = Pose(viewer + direction * (original.pose.t - viewer).length(), frame.pose.q)
             cinemaRestore = null
             showCinema(false)
-            updateFrame(library, original.copy(pose = pose, curved = false))
+            val restored = original.copy(pose = pose, curved = false)
+            updateFrame(library, restored.fitAspect(videoAspectFor(library)))
             setCurved(playbackPage != 0 && preferences.getBoolean("curve", false))
             if (restoreBackground) restoreEnvironment(environment)
         }
         layoutSides()
+        syncAmbient()
         updateCinemaLights()
         channel?.invokeMethod("curveState", curved)
         channel?.invokeMethod("cinema", cinema)
@@ -882,7 +972,33 @@ class TheaterActivity : AppSystemActivity() {
                 updateFrame(library, initialFrame.copy(pose = it.settings.pose(it.anchor)))
             }
             "finishCenterPreview" -> finishPreview(call.arguments == true)
+            "ambient" -> {
+                ambientEnabled = call.arguments == true
+                preferences.edit().putBoolean("ambient", ambientEnabled).apply()
+                syncVideoAspectLock()
+                syncAmbient()
+            }
+            "lockVideoAspect" -> {
+                lockVideoAspect = call.arguments == true
+                preferences.edit().putBoolean("lockVideoAspect", lockVideoAspect).apply()
+                syncVideoAspectLock()
+            }
+            "featherWidth" -> {
+                val width = (call.arguments as? Int ?: 15).coerceIn(0, 60)
+                preferences.edit().putInt("featherWidth", width).apply()
+            }
+            "ambientStrength" -> {
+                strength = (call.argument<Int>("level") ?: 65).coerceIn(0, 100)
+                if (call.argument<Boolean>("save") == true) {
+                    preferences.edit().putInt("ambientStrength", strength).apply()
+                }
+                if (ambientEnabled) syncAmbient()
+            }
             "preferences" -> return result.success(mapOf(
+                "lockVideoAspect" to lockVideoAspect,
+                "ambient" to ambientEnabled,
+                "featherWidth" to preferences.getInt("featherWidth", 15).coerceIn(0, 60),
+                "ambientStrength" to strength,
                 "environment" to environment,
                 "curved" to preferences.getBoolean("curve", false),
                 "cinema" to cinema,
@@ -939,6 +1055,7 @@ class TheaterActivity : AppSystemActivity() {
                 if (ratio != 0f) return result.success(true)
                 ratio = call.argument<Double>("ratio")!!.toFloat().coerceIn(.2f, 5f)
                 Log.i("KazumiVR", "Playback $sessionNumber video aspect $ratio")
+                syncAmbient()
                 if (!fittedPlayback) {
                     fittedPlayback = true
                     return showMovie(result)
@@ -949,6 +1066,7 @@ class TheaterActivity : AppSystemActivity() {
             }
             "state" -> {
                 lastPlayback = call
+                syncAmbient()
                 updateCinemaLights()
                 val depth = if (call.argument<Boolean>("floating") != true) 0f
                     else (call.argument<Int>("depthPercent") ?: 24)
@@ -1075,6 +1193,8 @@ class TheaterActivity : AppSystemActivity() {
 
     override fun onSessionStateChanged(state: SessionState) {
         super.onSessionStateChanged(state)
+        focused = state == SessionState.FOCUSED
+        if (activeSession != 0) syncAmbient()
         if (state != SessionState.FOCUSED && ::gestures.isInitialized) gestures.cancel()
         if (state == SessionState.STOPPING && activeSession != 0) channel?.invokeMethod("pause", null)
         if (state == SessionState.FOCUSED && ::gestures.isInitialized) {
@@ -1088,6 +1208,7 @@ class TheaterActivity : AppSystemActivity() {
     }
 
     override fun onSpatialShutdown() {
+        sampler.run(false, clear = true)
         finishMovieResize()
         if (current === this) {
             instance.clear()

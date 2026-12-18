@@ -163,6 +163,7 @@ class _AppWidgetState extends State<AppWidget> with WidgetsBindingObserver {
                     valueListenable: QuestTheater.cinema,
                     builder: (_, cinema, content) => QuestWindow(
                       aspectRatio: layout,
+                      feather: QuestTheater.feather,
                       borderRadius: cinema
                           ? BorderRadius.zero
                           : const BorderRadius.all(Radius.circular(20)),

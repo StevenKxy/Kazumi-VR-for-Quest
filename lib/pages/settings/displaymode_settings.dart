@@ -103,7 +103,7 @@ class _SetDisplayModeState extends State<SetDisplayMode> {
                 },
               ),
           ],
-          bottomInfo: Text(_message ?? '以头显实际生效的刷新率为准。'),
+          bottomInfo: Text(_message ?? '这里显示头显刷新率，窗口实际帧率取决于内容和负载。'),
         ),
       ],
     ),

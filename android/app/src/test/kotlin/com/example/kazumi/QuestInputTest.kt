@@ -10,6 +10,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class QuestInputTest {
+    @Test fun lockedCornerKeepsOppositePointAndVideoShape() {
+        val start = ScreenFrame(Pose(Vector3(0f, 0f, 2f)), 2f, 1f)
+        for (ratio in listOf(4f / 3f, 9f / 16f, 2.35f)) {
+            val frame = start.fitAspect(ratio)
+            val fixed = frame.pose * Vector3(-frame.width / 2, -frame.height / 2, 0f)
+            for (drag in listOf(-10f, .7f, 20f)) {
+                val next = frame.resize(1 to 1, Vector3(drag, 0f, 0f), ratio)
+                assertEquals(ratio, next.aspect, .0001f)
+                val point = next.pose * Vector3(-next.width / 2, -next.height / 2, 0f)
+                assertEquals(0f, (point - fixed).length(), .0001f)
+            }
+        }
+    }
+
     @Test fun atlasRetainsContrastAndOpacityAcrossAFullLightCycle() {
         val atlas = CinemaAtlas(intArrayOf(0xff505050.toInt(), 0xffeeeeee.toInt(), -1))
         for (shade in (255 downTo 82) + (82..255)) {
@@ -333,6 +347,29 @@ class QuestInputTest {
                 assertEquals(x, hit.x, .0001f)
                 assertEquals(.25f, hit.y, .0001f)
             }
+        }
+    }
+
+    @Test fun screenSpillFadesToZeroAndAddsToHouseLights() {
+        val bands = CinemaSpill.bands
+        val atlas = CinemaAtlas(IntArray(4) { 80 }, bands)
+        assertEquals(0, CinemaSpill.band(0f))
+        assertEquals(bands - 1, CinemaSpill.band(-CinemaHall.roomDepth * .7f))
+        assertEquals(bands - 1, CinemaSpill.band(-CinemaHall.roomDepth))
+        for (level in listOf(82, 150, 255)) {
+            val data = atlas.shade(level, 0xff0000, 100)
+            val base = (80 * level + 127) / 255
+            assertEquals(minOf(255, base + 186), data.get(0).toInt() and 255)
+            var last = 256
+            for (band in 0 until bands) {
+                val offset = band * 8
+                val red = data.get(offset).toInt() and 255
+                assertTrue(red <= last)
+                assertEquals(base, data.get(offset + 1).toInt() and 255)
+                assertEquals(red, data.get(offset + bands * 8).toInt() and 255)
+                last = red
+            }
+            assertEquals(base, last)
         }
     }
 }

@@ -95,12 +95,24 @@ data class ScreenFrame(val pose: Pose, val width: Float, val height: Float, val 
         return 0 to y
     }
 
+    fun fitAspect(ratio: Float): ScreenFrame {
+        if (ratio <= 0f) return this
+        val h = sqrt((width * width + height * height) / (1f + ratio * ratio))
+            .coerceIn(max(MIN_PANEL_SIZE, MIN_PANEL_SIZE / ratio), min(6f, 6f / ratio))
+        return copy(width = h * ratio, height = h)
+    }
+
     // Fix the opposite corner. Each dimension follows its own axis.
-    fun resize(edge: Pair<Int, Int>, delta: Vector3): ScreenFrame {
+    fun resize(edge: Pair<Int, Int>, delta: Vector3, ratio: Float = 0f): ScreenFrame {
         val (x, y) = edge
         var w = (width + x * delta.x).coerceIn(min(width, MIN_PANEL_SIZE), max(width, 6f))
         var h = (height + y * delta.y).coerceIn(min(height, MIN_PANEL_SIZE), max(height, 6f))
-        if (w > h * 5) w = h * 5
+        if (ratio > 0f) {
+            // Project the dragged corner onto the video's diagonal.
+            h = ((ratio * (width + x * delta.x) + height + y * delta.y) / (1f + ratio * ratio))
+                .coerceIn(max(MIN_PANEL_SIZE, MIN_PANEL_SIZE / ratio), min(6f, 6f / ratio))
+            w = ratio * h
+        } else if (w > h * 5) w = h * 5
         else if (h > w * 5) h = w * 5
         val offset = Vector3(x * (w - width) / 2, y * (h - height) / 2, 0f)
         return copy(pose = Pose(pose * offset, pose.q), width = w, height = h)
@@ -267,11 +279,9 @@ class ScreenGesture(
             if (!theater.isVisible(panel)) continue
             val candidate = hit(panel, pose) ?: continue
             val current = nearest
-            if (current == null ||
-                (candidate.edge == interior && current.edge != interior) ||
-                ((candidate.edge == interior) == (current.edge == interior) &&
-                    distance(candidate) < distance(current))
-            ) nearest = candidate
+            // A nearer resize handle occludes content behind it, including
+            // the part of the handle outside the visible panel collider.
+            if (current == null || distance(candidate) < distance(current)) nearest = candidate
         }
         return nearest
     }
@@ -339,7 +349,7 @@ class ScreenGesture(
                 if (!theater.isVisible(held.target)) {
                     grab = null
                 } else if (buttons and held.button == 0) {
-                    held.preview?.let { theater.updateFrame(held.target, it) }
+                    held.preview?.let { theater.updateFrame(held.target, it.fitAspect(theater.videoAspectFor(held.target))) }
                     grab = null
                 } else if (held.button and grip == 0 || buttons and (panelButtons or ButtonBits.ButtonB) == 0) {
                     update(held, pose, buttons)
@@ -429,7 +439,7 @@ class ScreenGesture(
             val delta = (start.intersect(pose) ?: return) - held.hit.local
             val (x, y) = held.hit.edge
             if (x != 0 && y != 0) {
-                held.preview = start.resize(held.hit.edge, delta)
+                held.preview = start.resize(held.hit.edge, delta, theater.videoAspectFor(held.target))
             } else {
                 // Straight handles rotate around one local axis only.
                 val rotation = if (x != 0) {
@@ -480,7 +490,7 @@ private class PanelScroll(private val theater: TheaterActivity, private val libr
     fun move(hit: Hit, motion: StickMotion.Offset, device: Int) {
         val now = SystemClock.uptimeMillis()
         if (panel != hit.panel) finish(cancel = true)
-        if (now - last < (if (hit.panel == library) 14 else 26)) return
+        if (now == last) return
         val first = last == 0L
         if (first || hit.panel == library) {
             panel = hit.panel

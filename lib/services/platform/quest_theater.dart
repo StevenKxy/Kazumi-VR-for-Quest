@@ -37,6 +37,42 @@ class QuestTheater {
   static bool enabled = false;
   static Future<void> Function()? onPause;
   static final layout = ValueNotifier<double>(16 / 9);
+  static final feather = ValueNotifier<double>(0);
+  static final featherWidth = ValueNotifier<double>(1.5);
+  static bool _featherVisible = false;
+
+  static void setFeatherWidth(double value, {bool save = false}) {
+    final tenths = (value * 10).round().clamp(0, 60);
+    featherWidth.value = tenths / 10;
+    feather.value = _featherVisible ? featherWidth.value : 0;
+    if (save) unawaited(channel.invokeMethod<void>('featherWidth', tenths));
+  }
+  static final ambient = ValueNotifier(false);
+  static final lockVideoAspect = ValueNotifier(false);
+
+  static Future<void> setVideoAspectLock(bool value) async {
+    await channel.invokeMethod<void>('lockVideoAspect', value);
+    lockVideoAspect.value = value;
+  }
+
+  static final ambientStrength = ValueNotifier(65);
+
+  static Future<void> setAmbient(bool value) async {
+    await channel.invokeMethod<void>('ambient', value);
+    ambient.value = value;
+  }
+
+  static void setAmbientStrength(double value, {bool save = false}) {
+    final level = value.round().clamp(0, 100);
+    ambientStrength.value = level;
+    unawaited(
+      channel.invokeMethod<void>('ambientStrength', {
+        'level': level,
+        'save': save,
+      }),
+    );
+  }
+
   static final curved = ValueNotifier(false);
   static final cinema = ValueNotifier(false);
   static final environment = ValueNotifier(QuestEnvironment.passthrough);
@@ -48,6 +84,10 @@ class QuestTheater {
       enabled = await channel.invokeMethod<bool>('available') ?? false;
       if (enabled) {
         channel.setMethodCallHandler((call) async {
+          if (call.method == 'feather') {
+            _featherVisible = call.arguments == true;
+            feather.value = _featherVisible ? featherWidth.value : 0;
+          }
           if (call.method == 'layout') layout.value = call.arguments as double;
           if (call.method == 'cinema') cinema.value = call.arguments == true;
           if (call.method == 'curveState') {
@@ -64,6 +104,10 @@ class QuestTheater {
         final state = await channel.invokeMapMethod<String, dynamic>(
           'preferences',
         );
+        setFeatherWidth(((state?['featherWidth'] as int?) ?? 15) / 10);
+        lockVideoAspect.value = state?['lockVideoAspect'] == true;
+        ambient.value = state?['ambient'] == true;
+        ambientStrength.value = state?['ambientStrength'] as int? ?? 65;
         curved.value = state?['curved'] == true;
         cinema.value = state?['cinema'] == true;
         _cinemaAcknowledged = state?['cinemaAcknowledged'] == true;
