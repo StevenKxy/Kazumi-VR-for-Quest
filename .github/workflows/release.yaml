@@ -43,7 +43,15 @@ jobs:
       - run: flutter pub get
       - name: Prepare release tag
         id: release-tag
-        run: echo "tag=${GITHUB_REF_NAME//\//-}" >> "$GITHUB_OUTPUT"
+        shell: bash
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then
+            version=$(awk '/^version:/ {split($2, v, /[+]/); print v[1]; exit}' pubspec.yaml)
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+            tag="V$version"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - name: Build Quest arm64 APK
         run: >-
           flutter build apk --release --target-platform android-arm64
@@ -64,5 +72,6 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.release-tag.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           name: Kazumi VR ${{ steps.release-tag.outputs.tag }}
           files: build/signed/*.apk
