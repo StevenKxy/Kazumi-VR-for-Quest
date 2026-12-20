@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show PointerDeviceKind;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:kazumi/bean/dialog/adaptive_bottom_sheet.dart';
@@ -16,6 +15,7 @@ import 'package:kazumi/bean/widget/state_presentation.dart';
 import 'package:kazumi/modules/danmaku/danmaku_episode_response.dart';
 import 'package:kazumi/modules/danmaku/danmaku_search_response.dart';
 import 'package:kazumi/pages/player/controller/player_danmaku_controller.dart';
+import 'package:kazumi/pages/video/quest_side_panel.dart';
 import 'package:kazumi/request/apis/danmaku_api.dart';
 import 'package:kazumi/services/logging/logger.dart';
 import 'package:kazumi/services/storage/storage.dart';
@@ -32,11 +32,11 @@ Future<void> showDanmakuSourceSheet(
   required VoidCallback onBeforeApply,
 }) async {
   Widget buildSheet(BuildContext _) => DanmakuSourceSheet(
-        bangumiId: bangumiId,
-        initialKeyword: initialKeyword,
-        danmakuController: danmakuController,
-        onBeforeApply: onBeforeApply,
-      );
+    bangumiId: bangumiId,
+    initialKeyword: initialKeyword,
+    danmakuController: danmakuController,
+    onBeforeApply: onBeforeApply,
+  );
 
   if (MediaQuery.orientationOf(context) == Orientation.portrait) {
     await showAdaptiveBottomSheet<void>(
@@ -78,10 +78,67 @@ Future<void> showDanmakuSourceSheet(
 
 enum _SourceStep { search, anime, episode }
 
+WindowBinding danmakuSourceBinding(
+  int id,
+  String title,
+  PlayerDanmakuController controller,
+  VoidCallback before,
+) {
+  final history = 'danmakuSearchHistory_$id';
+  var closed = false;
+  return WindowBinding(QuestPanelKind.danmakuSource,
+    () => {
+      'id': id,
+      'keyword': title,
+      'private': GStorage.getSetting<bool>(SettingsKeys.privateMode),
+      'history': GStorage.getStringListSettingByName(history).toList(),
+    },
+    (cmd) async {
+      switch (cmd['op']) {
+        case 'search':
+          if (!GStorage.getSetting<bool>(SettingsKeys.privateMode)) {
+            await GStorage.putStringListSettingByName(
+              history,
+              List<String>.from(cmd['history']),
+            );
+          }
+          final r = await DanmakuApi.searchAnimes(cmd['keyword']);
+          return {
+            'hasMore': r.hasMore,
+            'animes': [
+              for (final a in r.animes)
+                {
+                  'animeId': a.animeId,
+                  'animeTitle': a.animeTitle,
+                  'typeDescription': a.typeDescription,
+                },
+            ],
+          };
+        case 'list':
+          return (await DanmakuApi.getDanDanEpisodesByDanDanBangumiID(
+            cmd['id'],
+          )).episodes.map((e) => e.toJson()).toList();
+        case 'apply':
+          before();
+          final ok = await controller.getDanDanmakuByEpisodeID(cmd['id']);
+          if (!closed) {
+            controller.setDanmakuEnabled(ok);
+            KazumiDialog.showToast(message: ok ? '已切换弹幕源' : '暂无弹幕');
+          }
+          return ok;
+      }
+      return null;
+    },
+    cancel: () => closed = true,
+  );
+}
+
 class DanmakuSourceSheet extends StatefulWidget {
   const DanmakuSourceSheet({
     super.key,
     this.onClose,
+    this.remote,
+    this.action,
     required this.bangumiId,
     required this.initialKeyword,
     required this.danmakuController,
@@ -91,7 +148,9 @@ class DanmakuSourceSheet extends StatefulWidget {
   final VoidCallback? onClose;
   final int bangumiId;
   final String initialKeyword;
-  final PlayerDanmakuController danmakuController;
+  final WindowData? remote;
+  final Future<dynamic> Function(WindowData)? action;
+  final PlayerDanmakuController? danmakuController;
   final VoidCallback onBeforeApply;
 
   @override
@@ -99,8 +158,9 @@ class DanmakuSourceSheet extends StatefulWidget {
 }
 
 class _DanmakuSourceSheetState extends State<DanmakuSourceSheet> {
-  late final _keywordController =
-      TextEditingController(text: widget.initialKeyword);
+  late final _keywordController = TextEditingController(
+    text: widget.initialKeyword,
+  );
   final _episodeSearchController = TextEditingController();
   final _episodeJumpController = TextEditingController();
   final _episodeScrollController = ScrollController();
@@ -128,7 +188,9 @@ class _DanmakuSourceSheetState extends State<DanmakuSourceSheet> {
   @override
   void initState() {
     super.initState();
-    _recentKeywords = GStorage.getStringListSettingByName(_historyKey).toList();
+    _recentKeywords = widget.remote != null
+        ? List<String>.from(widget.remote!['history'])
+        : GStorage.getStringListSettingByName(_historyKey).toList();
   }
 
   @override
@@ -147,7 +209,9 @@ class _DanmakuSourceSheetState extends State<DanmakuSourceSheet> {
       return;
     }
 
-    final recordSearch = !GStorage.getSetting(SettingsKeys.privateMode);
+    final recordSearch =
+        !(widget.remote?['private'] ??
+            GStorage.getSetting<bool>(SettingsKeys.privateMode));
     setState(() {
       _loading = true;
       _error = null;
@@ -160,16 +224,30 @@ class _DanmakuSourceSheetState extends State<DanmakuSourceSheet> {
         if (_recentKeywords.length > 5) _recentKeywords.removeLast();
       }
     });
-    if (recordSearch) {
-      unawaited(GStorage.putStringListSettingByName(
-        _historyKey,
-        List<String>.of(_recentKeywords),
-      ).catchError((Object error) {
-        KazumiLogger().w('Danmaku search history failed to save', error: error);
-      }));
+    if (recordSearch && widget.action == null) {
+      unawaited(
+        GStorage.putStringListSettingByName(
+          _historyKey,
+          List<String>.of(_recentKeywords),
+        ).catchError((Object error) {
+          if (widget.action == null)
+            KazumiLogger().w(
+              'Danmaku search history failed to save',
+              error: error,
+            );
+        }),
+      );
     }
     try {
-      final response = await DanmakuApi.searchAnimes(keyword);
+      final response = widget.action != null
+          ? DanmakuSearchResponse.fromJson(
+              await widget.action!({
+                'op': 'search',
+                'keyword': keyword,
+                'history': _recentKeywords,
+              }),
+            )
+          : await DanmakuApi.searchAnimes(keyword);
       if (!mounted) return;
       setState(() {
         _loading = false;
@@ -178,7 +256,8 @@ class _DanmakuSourceSheetState extends State<DanmakuSourceSheet> {
         if (response.animes.isEmpty) _error = '未找到番剧';
       });
     } catch (error) {
-      KazumiLogger().w('Danmaku source search failed', error: error);
+      if (widget.action == null)
+        KazumiLogger().w('Danmaku source search failed', error: error);
       if (!mounted) return;
       setState(() {
         _loading = false;
@@ -199,16 +278,23 @@ class _DanmakuSourceSheetState extends State<DanmakuSourceSheet> {
       _segmentStart = null;
     });
     try {
-      final response =
-          await DanmakuApi.getDanDanEpisodesByDanDanBangumiID(anime.animeId);
+      final episodes = widget.action != null
+          ? (await widget.action!({'op': 'list', 'id': anime.animeId}) as List)
+                .cast<WindowData>()
+                .map(DanmakuEpisode.fromJson)
+                .toList()
+          : (await DanmakuApi.getDanDanEpisodesByDanDanBangumiID(
+              anime.animeId,
+            )).episodes;
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _episodes = response.episodes;
+        _episodes = episodes;
         if (_episodes.isEmpty) _error = '暂无分集';
       });
     } catch (error) {
-      KazumiLogger().w('Danmaku episode list failed to load', error: error);
+      if (widget.action == null)
+        KazumiLogger().w('Danmaku episode list failed to load', error: error);
       if (!mounted) return;
       setState(() {
         _loading = false;
@@ -220,15 +306,18 @@ class _DanmakuSourceSheetState extends State<DanmakuSourceSheet> {
   Future<void> _selectEpisode(DanmakuEpisode episode) async {
     setState(() => _loading = true);
     try {
+      if (widget.action != null) {
+        await widget.action!({'op': 'apply', 'id': episode.episodeId});
+        if (mounted) _close();
+        return;
+      }
       widget.onBeforeApply();
-      final hasDanmakus = await widget.danmakuController
+      final hasDanmakus = await widget.danmakuController!
           .getDanDanmakuByEpisodeID(episode.episodeId);
       if (!mounted) return;
-      widget.danmakuController.setDanmakuEnabled(hasDanmakus);
+      widget.danmakuController!.setDanmakuEnabled(hasDanmakus);
       _close();
-      KazumiDialog.showToast(
-        message: hasDanmakus ? '已切换弹幕源' : '暂无弹幕',
-      );
+      KazumiDialog.showToast(message: hasDanmakus ? '已切换弹幕源' : '暂无弹幕');
     } catch (_) {
       if (!mounted) return;
       setState(() => _loading = false);
@@ -299,8 +388,9 @@ class _DanmakuSourceSheetState extends State<DanmakuSourceSheet> {
   void _goBack() {
     setState(() {
       _error = null;
-      _step =
-          _step == _SourceStep.episode ? _SourceStep.anime : _SourceStep.search;
+      _step = _step == _SourceStep.episode
+          ? _SourceStep.anime
+          : _SourceStep.search;
     });
   }
 
@@ -326,8 +416,9 @@ class _DanmakuSourceSheetState extends State<DanmakuSourceSheet> {
                 step: _step,
                 keyword: _keywordController.text.trim(),
                 animeTitle: _animeTitle,
-                onBack:
-                    _step == _SourceStep.search || _loading ? null : _goBack,
+                onBack: _step == _SourceStep.search || _loading
+                    ? null
+                    : _goBack,
                 onClose: _close,
               ),
               Flexible(child: _loading ? _buildLoading() : _buildBody()),
@@ -404,10 +495,7 @@ class _DanmakuSourceSheetState extends State<DanmakuSourceSheet> {
                   const SizedBox(height: 12),
                 ],
                 if (_recentKeywords.isNotEmpty) ...[
-                  Text(
-                    '最近搜索',
-                    style: Theme.of(context).textTheme.labelLarge,
-                  ),
+                  Text('最近搜索', style: Theme.of(context).textTheme.labelLarge),
                   const SizedBox(height: 10),
                   Wrap(
                     spacing: 8,
@@ -440,10 +528,7 @@ class _DanmakuSourceSheetState extends State<DanmakuSourceSheet> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                TextButton(
-                  onPressed: _close,
-                  child: const Text('取消'),
-                ),
+                TextButton(onPressed: _close, child: const Text('取消')),
                 const SizedBox(width: 10),
                 StateActionButton(
                   onPressed: _searchAnime,
@@ -464,9 +549,7 @@ class _DanmakuSourceSheetState extends State<DanmakuSourceSheet> {
         compact: true,
         icon: Icons.search_off,
         title: _error!,
-        actions: [
-          StateActionButton.tonal(onPressed: _goBack, text: '返回搜索'),
-        ],
+        actions: [StateActionButton.tonal(onPressed: _goBack, text: '返回搜索')],
       );
     }
     return Column(
@@ -494,8 +577,11 @@ class _DanmakuSourceSheetState extends State<DanmakuSourceSheet> {
                 last: index == _animes.length - 1,
                 onTap: () => _selectAnime(anime),
                 child: ListTile(
-                  title: Text(anime.animeTitle,
-                      maxLines: 2, overflow: TextOverflow.ellipsis),
+                  title: Text(
+                    anime.animeTitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                   subtitle: anime.typeDescription.isEmpty
                       ? null
                       : Text(anime.typeDescription),
@@ -553,14 +639,18 @@ class _DanmakuSourceSheetState extends State<DanmakuSourceSheet> {
                     final episode = visible[index];
                     return Padding(
                       padding: const EdgeInsets.symmetric(
-                          vertical: splitListRowGap / 2),
+                        vertical: splitListRowGap / 2,
+                      ),
                       child: SplitListRow(
                         first: index == 0,
                         last: index == visible.length - 1,
                         onTap: () => _selectEpisode(episode),
                         child: ListTile(
-                          title: Text(episode.episodeTitle,
-                              maxLines: 1, overflow: TextOverflow.ellipsis),
+                          title: Text(
+                            episode.episodeTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ),
                     );
@@ -588,16 +678,16 @@ class _SheetHeader extends StatelessWidget {
   final VoidCallback onClose;
 
   String get title => switch (step) {
-        _SourceStep.search => '选择弹幕源',
-        _SourceStep.anime => '选择番剧',
-        _SourceStep.episode => '选择分集',
-      };
+    _SourceStep.search => '选择弹幕源',
+    _SourceStep.anime => '选择番剧',
+    _SourceStep.episode => '选择分集',
+  };
 
   String? get subtitle => switch (step) {
-        _SourceStep.search => null,
-        _SourceStep.anime => keyword,
-        _SourceStep.episode => animeTitle,
-      };
+    _SourceStep.search => null,
+    _SourceStep.anime => keyword,
+    _SourceStep.episode => animeTitle,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -624,10 +714,12 @@ class _SheetHeader extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: Text(subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall),
+                child: Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
               ),
             ),
           const SizedBox(height: 10),
@@ -638,13 +730,14 @@ class _SheetHeader extends StatelessWidget {
                 final color = index == step.index
                     ? colors.primary
                     : index < step.index
-                        ? colors.primaryContainer
-                        : colors.outlineVariant;
+                    ? colors.primaryContainer
+                    : colors.outlineVariant;
                 return Expanded(
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 200),
                     margin: EdgeInsets.only(
-                        right: index == _SourceStep.values.length - 1 ? 0 : 6),
+                      right: index == _SourceStep.values.length - 1 ? 0 : 6,
+                    ),
                     height: 4,
                     decoration: BoxDecoration(
                       color: color,
@@ -753,10 +846,7 @@ class _EpisodeToolbar extends StatelessWidget {
               height: 32,
               child: Row(
                 children: [
-                  Text(
-                    '集数',
-                    style: Theme.of(context).textTheme.labelMedium,
-                  ),
+                  Text('集数', style: Theme.of(context).textTheme.labelMedium),
                   const SizedBox(width: 10),
                   Expanded(
                     child: ScrollConfiguration(
@@ -778,7 +868,8 @@ class _EpisodeToolbar extends StatelessWidget {
                             _SegmentChip(
                               label:
                                   '${index * _episodeSegmentSize + 1}-${((index + 1) * _episodeSegmentSize).clamp(0, total)}',
-                              selected: segmentStart ==
+                              selected:
+                                  segmentStart ==
                                   index * _episodeSegmentSize + 1,
                               onTap: () =>
                                   onSegment(index * _episodeSegmentSize + 1),

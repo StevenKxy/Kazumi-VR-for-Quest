@@ -5,6 +5,21 @@ import 'package:kazumi/modules/bangumi/bangumi_item.dart';
 import 'package:kazumi/modules/collect/collect_type.dart';
 import 'package:kazumi/pages/collect/collect_controller.dart';
 
+class WindowCollection extends InheritedWidget {
+  const WindowCollection({
+    super.key,
+    required this.type,
+    required this.change,
+    required super.child,
+  });
+  final int type;
+  final Future<void> Function(int) change;
+  static WindowCollection? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<WindowCollection>();
+  @override
+  bool updateShouldNotify(WindowCollection oldWidget) => type != oldWidget.type;
+}
+
 class CollectButton extends StatefulWidget {
   const CollectButton({
     super.key,
@@ -33,7 +48,7 @@ class CollectButton extends StatefulWidget {
 }
 
 class _CollectButtonState extends State<CollectButton> {
-  final _collectController = inject<CollectController>();
+  late final _collectController = inject<CollectController>();
 
   String _labelFor(CollectType type) =>
       type == CollectType.none ? '未追' : type.label;
@@ -48,8 +63,13 @@ class _CollectButtonState extends State<CollectButton> {
   };
 
   Future<void> _selectType(CollectType type) async {
-    if (!mounted ||
-        type.value == _collectController.getCollectType(widget.bangumiItem)) {
+    if (!mounted) return;
+    final remote = WindowCollection.of(context);
+    if (remote != null) {
+      if (type.value != remote.type) await remote.change(type.value);
+      return;
+    }
+    if (type.value == _collectController.getCollectType(widget.bangumiItem)) {
       return;
     }
     await _collectController.addCollect(widget.bangumiItem, type: type.value);
@@ -59,7 +79,8 @@ class _CollectButtonState extends State<CollectButton> {
   @override
   Widget build(BuildContext context) {
     final collectType = CollectType.fromValue(
-      _collectController.getCollectType(widget.bangumiItem),
+      WindowCollection.of(context)?.type ??
+          _collectController.getCollectType(widget.bangumiItem),
     );
     return KazumiMenuButton(
       onClose: widget.onClose,

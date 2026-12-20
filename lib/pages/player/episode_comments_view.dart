@@ -32,7 +32,7 @@ class EpisodeCommentsView extends StatelessWidget {
   final bool hasError;
   final bool isAscending;
   final VoidCallback onToggleSort;
-  final VoidCallback onSelectEpisode;
+  final VoidCallback? onSelectEpisode;
   final VoidCallback onRefresh;
 
   @override
@@ -44,16 +44,20 @@ class EpisodeCommentsView extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final gutter = playerPanelGutter(constraints.maxWidth);
-          final contentWidth =
-              (constraints.maxWidth - gutter * 2).clamp(0.0, double.infinity);
+          final contentWidth = (constraints.maxWidth - gutter * 2).clamp(
+            0.0,
+            double.infinity,
+          );
           final info = episodeInfo ?? EpisodeInfo.fromTemplate();
           final badgeText = info.badgeLabel(episode);
           final title = info.displayTitle(episode);
 
           return CustomScrollView(
             key: ValueKey('episode-comments-$episode'),
-            scrollBehavior:
-                playerPanelScrollBehavior(context, scrollbars: false),
+            scrollBehavior: playerPanelScrollBehavior(
+              context,
+              scrollbars: false,
+            ),
             slivers: [
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(gutter, 10, gutter, 6),
@@ -61,14 +65,16 @@ class EpisodeCommentsView extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      SplitListSelectorCard(
-                        leading: Text(badgeText),
-                        title: title,
-                        subtitle: info.displaySubtitle(episode),
-                        semanticsLabel: '切换讨论分集，$badgeText，$title',
-                        onTap: onSelectEpisode,
-                      ),
-                      const SizedBox(height: 8),
+                      if (onSelectEpisode != null) ...[
+                        SplitListSelectorCard(
+                          leading: Text(badgeText),
+                          title: title,
+                          subtitle: info.displaySubtitle(episode),
+                          semanticsLabel: '切换讨论分集，$badgeText，$title',
+                          onTap: onSelectEpisode!,
+                        ),
+                        const SizedBox(height: 8),
+                      ],
                       _CommentsControlBar(
                         availableWidth: contentWidth,
                         count: comments.length,
@@ -110,13 +116,14 @@ class EpisodeCommentsView extends StatelessWidget {
                   child: GeneralEmptyState(
                     compact: true,
                     icon: Icons.forum_outlined,
-                    title: '本集还没有讨论',
+                    title: onSelectEpisode == null ? '还没有吐槽' : '本集还没有讨论',
                     actions: [
-                      StateActionButton.tonal(
-                        onPressed: onSelectEpisode,
-                        icon: Icons.swap_horiz_rounded,
-                        text: '切换分集',
-                      ),
+                      if (onSelectEpisode != null)
+                        StateActionButton.tonal(
+                          onPressed: onSelectEpisode!,
+                          icon: Icons.swap_horiz_rounded,
+                          text: '切换分集',
+                        ),
                     ],
                   ),
                 )
@@ -163,9 +170,9 @@ class EpisodeCommentsView extends StatelessWidget {
                       '共 ${comments.length} 条讨论 · 来自 Bangumi',
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                            color: colors.onSurfaceVariant,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
+                        color: colors.onSurfaceVariant,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ),
                 ),
@@ -228,8 +235,10 @@ class _CommentsControlBar extends StatelessWidget {
                 if (showCount) ...[
                   const SizedBox(width: 8),
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
                     decoration: BoxDecoration(
                       color: colors.surfaceContainerHigh,
                       borderRadius: BorderRadius.circular(12),
@@ -252,14 +261,8 @@ class _CommentsControlBar extends StatelessWidget {
             ConnectedButtonGroup<bool>(
               expanded: false,
               segments: const [
-                ButtonSegment<bool>(
-                  value: false,
-                  label: Text('最新'),
-                ),
-                ButtonSegment<bool>(
-                  value: true,
-                  label: Text('最早'),
-                ),
+                ButtonSegment<bool>(value: false, label: Text('最新')),
+                ButtonSegment<bool>(value: true, label: Text('最早')),
               ],
               selected: isAscending,
               onSelected: canSort
@@ -322,9 +325,9 @@ class _RefreshErrorBanner extends StatelessWidget {
               child: Text(
                 '刷新失败，已保留当前讨论',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: colors.onErrorContainer,
-                      fontWeight: FontWeight.w500,
-                    ),
+                  color: colors.onErrorContainer,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ),
             TextButton(

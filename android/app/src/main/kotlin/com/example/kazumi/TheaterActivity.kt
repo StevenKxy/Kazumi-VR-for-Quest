@@ -21,12 +21,10 @@ import com.meta.spatial.isdk.IsdkSystem
 import com.meta.spatial.vr.LocomotionSystem
 import com.meta.spatial.vr.VRFeature
 import com.meta.spatial.vr.VrInputSystemType
-import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.lang.ref.WeakReference
-import java.nio.ByteBuffer
 import kotlin.math.roundToInt
 import java.util.concurrent.CompletableFuture
 import kotlin.math.abs
@@ -75,11 +73,8 @@ class TheaterActivity : AppSystemActivity() {
     private lateinit var overlayPanel: Entity
     private lateinit var gestures: ScreenGesture
     private class SideWindow(
-        val id: Int, var slot: Int, var frame: ScreenFrame, val messenger: BinaryMessenger,
+        val id: Int, var slot: Int, var frame: ScreenFrame, val direct: SideLease, val kind: String,
     ) {
-        val frameChannel = "com.kazumi.vr/side/frame/$id"
-        var view: QuestSideView? = null
-        var pending: ByteBuffer? = null
         var visible = false
         var docked = true
     }
@@ -216,8 +211,8 @@ class TheaterActivity : AppSystemActivity() {
             sideScale(next)
         } else {
             frame = next
-            placeGlow()
             if (curved && abs(1.8f / next.aspect - curveHeight) > .0001f) reshapePlayback()
+            placeGlow()
             if (ratio > 0) placeOverlay()
             mainScale(next.width, next.height)
         }
@@ -231,10 +226,11 @@ class TheaterActivity : AppSystemActivity() {
         blackoutCinema(cinema && gestures.adjustingMain)
         if (blocked == inputBlocked) return
         inputBlocked = blocked
+        if (blocked) clearThumbKeys()
         Log.d("KazumiVR", "Window adjustment: blocked=$blocked, stickHeld=$heldDirection")
         if (blocked) {
             main.get()?.cancelPanelTouch()
-            sides.values.forEach { it.view?.cancelTouch() }
+            sides.values.forEach { it.direct.host?.cancelTouch() }
         }
     }
 
@@ -298,7 +294,10 @@ class TheaterActivity : AppSystemActivity() {
     private fun sendLayout(panel: Entity) {
         val aspect = frameOf(panel).aspect.toDouble()
         if (panel == library) channel?.invokeMethod("layout", aspect)
-        else sides[panel]?.let { sideChannel?.invokeMethod("layout", listOf(it.id, aspect)) }
+        else sides[panel]?.let { window ->
+            window.direct.aspect = aspect
+            window.direct.show()
+        }
     }
 
     // Only the sky, controllers and rays use the stereo eye buffers. UI and
@@ -331,6 +330,9 @@ class TheaterActivity : AppSystemActivity() {
         val overlayConfig = if (curved) ui(2.25f, curveHeight, 1920, 864, arc * 1.25f)
             else ui(1f, 1f, 1920, 864)
         glowObject?.reshape(glowConfig().toPanelConfigOptions())
+        // Reshaping can replace both composition layers.
+        glowObject?.layer?.setZIndex(-1)
+        libraryObject?.layer?.setZIndex(0)
         overlayObject?.reshape(overlayConfig.toPanelConfigOptions())
         overlayObject?.layer?.setZIndex(1)
     }
@@ -349,6 +351,14 @@ class TheaterActivity : AppSystemActivity() {
     }
 
     override fun registerPanels(): List<PanelRegistration> = listOf(
+        ViewPanelRegistration(
+            R.id.cinema_curtain,
+            dynamicViewCreator = { _, context ->
+                android.view.View(context).also { curtainView = it }
+            },
+            settingsCreator = { ui(6f, 6f, 32, 32) },
+            panelSetupWithRootView = { _, panel, _ -> panel.layer?.setZIndex(100) },
+        ),
         ViewPanelRegistration(
             R.id.cinema_front,
             // A passive SDK ray target behind the screen and signs. Keep it
@@ -426,19 +436,29 @@ class TheaterActivity : AppSystemActivity() {
             settingsCreator = { ui(1f, 1f, 1920, 864) },
             panelSetupWithRootView = { _, panel, _ -> overlayObject = panel },
         ),
-        ViewPanelRegistration(
-            R.id.side_panel,
-            dynamicViewCreator = { entity, context ->
-                val view = QuestSideView(context) { action, x, y, time ->
-                    sidePointer(entity, action, x, y, time)
-                }
-                sides[entity]?.let { window ->
-                    window.view = view
-                    window.pending?.let { drawSide(entity, window, it) }
-                }
-                view
-            },
+        ActivityPanelRegistration(
+            R.id.side_a,
+            classIdCreator = { SideActivityA::class.java },
             settingsCreator = { ui(sideShapeWidth, sideShapeHeight, 720, 960) },
+            panelSetup = { panel, entity -> sides[entity]?.direct?.panel = panel },
+        ),
+        ActivityPanelRegistration(
+            R.id.side_b,
+            classIdCreator = { SideActivityB::class.java },
+            settingsCreator = { ui(sideShapeWidth, sideShapeHeight, 720, 960) },
+            panelSetup = { panel, entity -> sides[entity]?.direct?.panel = panel },
+        ),
+        ActivityPanelRegistration(
+            R.id.side_c,
+            classIdCreator = { SideActivityC::class.java },
+            settingsCreator = { ui(sideShapeWidth, sideShapeHeight, 720, 960) },
+            panelSetup = { panel, entity -> sides[entity]?.direct?.panel = panel },
+        ),
+        ActivityPanelRegistration(
+            R.id.side_d,
+            classIdCreator = { SideActivityD::class.java },
+            settingsCreator = { ui(sideShapeWidth, sideShapeHeight, 720, 960) },
+            panelSetup = { panel, entity -> sides[entity]?.direct?.panel = panel },
         ),
     )
 
@@ -456,6 +476,8 @@ class TheaterActivity : AppSystemActivity() {
             Transform(), Scale(), Visible(false))
         overlayPanel = Entity.create(Panel(R.id.overlay_panel, MeshCollision.NoCollision),
             Transform(), Scale(), Visible(false))
+        curtain = Entity.create(Panel(R.id.cinema_curtain, MeshCollision.NoCollision),
+            Transform(), Visible(false))
         cinemaFront = Entity.create(Panel(R.id.cinema_front), Transform(), Visible(false))
         cinemaExit = Entity.create(Panel(R.id.cinema_exit), Transform(), Visible(false))
         cinemaLights = Entity.create(Panel(R.id.cinema_lights), Transform(), Visible(false))
@@ -477,6 +499,7 @@ class TheaterActivity : AppSystemActivity() {
         if (preferences.getString("background", null) == "cinema") {
             preferences.edit().putString("background", "lakeside_night").apply()
         }
+        SidePool.warm(this)
         Log.i("KazumiVR", "Library scene ready")
     }
 
@@ -494,9 +517,49 @@ class TheaterActivity : AppSystemActivity() {
         return super.dispatchGenericMotionEvent(event)
     }
 
+    // When Android supplies L3/R3, these physical edges remain unambiguous
+    // even if a direction changes in exactly the same XR sample.
+    private val thumbKeys = StickDoubleClick()
+    private var keyState = 0
+    private var lastRecenter = -1000L
+
+    fun readThumbKey(event: android.view.KeyEvent) {
+        val bit = when (event.keyCode) {
+            android.view.KeyEvent.KEYCODE_BUTTON_THUMBL -> com.meta.spatial.runtime.ButtonBits.ButtonThumbLClick
+            android.view.KeyEvent.KEYCODE_BUTTON_THUMBR -> com.meta.spatial.runtime.ButtonBits.ButtonThumbRClick
+            else -> return
+        }
+        if (inputBlocked || event.isCanceled) {
+            clearThumbKeys()
+            return
+        }
+        if (event.repeatCount != 0) return
+        val down = event.action == android.view.KeyEvent.ACTION_DOWN
+        if (!down && event.action != android.view.KeyEvent.ACTION_UP) return
+        val next = if (down) keyState or bit else keyState and bit.inv()
+        if (keyState == next) return
+        if (keyState == 0) thumbKeys.update(0, 0, false, event.eventTime)
+        if (thumbKeys.update(next, bit, false, event.eventTime)) requestRecenter()
+        keyState = next
+    }
+
+    private fun clearThumbKeys() {
+        thumbKeys.reset()
+        keyState = 0
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        readThumbKey(event)
+        return super.dispatchKeyEvent(event)
+    }
+
     fun requestRecenter() {
         runOnUiThread {
-            if (current === this && !previewing) channel?.invokeMethod("recenter", null)
+            val now = android.os.SystemClock.uptimeMillis()
+            if (current === this && !previewing && now - lastRecenter > 150) {
+                lastRecenter = now
+                channel?.invokeMethod("recenter", null)
+            }
         }
     }
 
@@ -509,7 +572,7 @@ class TheaterActivity : AppSystemActivity() {
     private fun beginPreview(): List<Double>? {
         if (previewing || playbackPage != 0 || cinema) return null
         gestures.cancel()
-        val state = CenterPreview(scene.getViewerPose().removePitchAndRoll(), frame, savedCenter())
+        val state = CenterPreview(scene.getViewerPose().copy(), frame, savedCenter())
         preview = state
         updateFrame(library, initialFrame.copy(pose = state.settings.pose(state.anchor)))
         return state.settings.values()
@@ -533,7 +596,7 @@ class TheaterActivity : AppSystemActivity() {
         if (previewing) return
         finishMovieResize()
         gestures.cancel()
-        val anchor = scene.getViewerPose().removePitchAndRoll()
+        val anchor = scene.getViewerPose().copy()
         val pose = savedCenter().pose(anchor)
         if (cinema) {
             updateFrame(library, CinemaLayout.atSeat(anchor.t, pose.q, cinemaRow))
@@ -661,7 +724,8 @@ class TheaterActivity : AppSystemActivity() {
 
     fun sidePointer(entity: Entity, action: Int, x: Float, y: Float, time: Long) {
         val window = sides[entity] ?: return
-        if (window.visible) sideChannel?.invokeMethod("pointer", listOf(window.id, action, x, y, time))
+        if (!window.visible) return
+        window.direct.pointer(action, x, y, time)
     }
 
     fun touch(panel: Entity, action: Int, x: Float, y: Float, start: Long, time: Long, device: Int) {
@@ -679,7 +743,7 @@ class TheaterActivity : AppSystemActivity() {
                 if (clicked && isVisible(panel)) runOnUiThread {
                     if (!cinema || cinemaBlackout) return@runOnUiThread
                     when (panel) {
-                        cinemaExit -> setCinema(false)
+                        cinemaExit -> switchCinema(false)
                         cinemaLights -> updateCinemaLights(toggle = true)
                         rowPanel -> if (button == CinemaLayout.rowButton(x)) moveSeat(button)
                     }
@@ -694,6 +758,11 @@ class TheaterActivity : AppSystemActivity() {
         // Dispatch to the embedded display, not the Flutter activity. Android
         // chooses the top window (including Settings and permission dialogs)
         // and establishes IME focus while keeping the original touch target.
+        when (action) {
+            MotionEvent.ACTION_DOWN -> traceMain("send")
+            MotionEvent.ACTION_UP -> traceMain("sendUp")
+            MotionEvent.ACTION_CANCEL -> traceMain("sendCancel")
+        }
         val display = libraryObject?.display ?: return
         val event = MotionEvent.obtain(start, time, action, x * display.widthInPx, y * display.heightInPx,
             1f, 1f, 0, 1f, 1f, device, 0)
@@ -705,8 +774,10 @@ class TheaterActivity : AppSystemActivity() {
         }
     }
 
-    fun scrollMain(x: Float, y: Float, dx: Float, dy: Float, time: Long, device: Int) {
-        val display = libraryObject?.display ?: return
+    fun directSide(target: Entity) = sides[target]?.direct != null
+
+    fun scrollWindow(target: Entity?, x: Float, y: Float, dx: Float, dy: Float, time: Long, device: Int) {
+        val display = (if (target == null) libraryObject else sides[target]?.direct?.panel)?.display ?: return
         val coords = MotionEvent.PointerCoords()
         coords.x = x * display.widthInPx
         coords.y = y * display.heightInPx
@@ -729,27 +800,61 @@ class TheaterActivity : AppSystemActivity() {
         sides[panel]?.docked = false
     }
 
-    private fun drawSide(entity: Entity, window: SideWindow, bytes: ByteBuffer) {
-        val view = window.view
-        if (view == null) {
-            // View creation is asynchronous. A static page may only ever send one frame.
-            // Flutter owns the direct buffer only for the life of this callback.
-            window.pending = ByteBuffer.allocate(bytes.remaining()).apply {
-                put(bytes)
-                flip()
-            }
-            return
-        }
-        window.pending = null
-        view.update(bytes)
-        if (!window.visible) {
-            window.visible = true
-            // Commit the latest pose and scale together with the first displayed frame.
-            entity.setComponents(listOf(Transform(window.frame.pose), Scale(sideScale(window.frame)), Visible(true)))
-        }
+    internal fun sideReady(id: Int) {
+        val entity = sideEntities[id] ?: return
+        val window = sides[entity] ?: return
+        window.visible = true
+        recordSide(window, "ready")
+        traceMain("panelReady")
+        entity.setComponents(listOf(Transform(window.frame.pose), Scale(sideScale(window.frame)), Visible(true)))
     }
 
-    private fun openSide(id: Int, messenger: BinaryMessenger) {
+    internal fun failSide(id: Int, reason: String) {
+        val window = sides[sideEntities[id] ?: return] ?: return
+        recordSide(window, "failed/$reason")
+        closeSide(id)
+        sideChannel?.invokeMethod("dismiss", id)
+    }
+
+    // Keep recent routing decisions available even when logcat has rotated.
+    // Store only panel types and lifecycle events, never page data or URLs.
+    private val sideHistory = ArrayDeque<String>()
+    private val firstHistory = mutableListOf<String>()
+    private var firstOpenedAt = 0L
+    private var openedAt = 0L
+    internal fun traceMain(event: String) {
+        if (event == "focus" || event == "blur" || event == "send" || event == "sendUp" ||
+            event == "sendCancel" || event == "blocked" || event.startsWith("flutter")) {
+            Log.d("KazumiVR", "Main input $event")
+        }
+        val now = android.os.SystemClock.uptimeMillis()
+        if (openedAt == 0L) {
+            appendHistory("$now/$event")
+            return
+        }
+        val first = now - firstOpenedAt
+        if (first in 0L..8000L && firstHistory.size < 96) firstHistory.add("+$first/$event")
+        val elapsed = now - openedAt
+        appendHistory("main+$elapsed/$event")
+    }
+
+    private fun appendHistory(line: String) {
+        if (sideHistory.size >= 256) sideHistory.removeFirst()
+        sideHistory.addLast(line)
+    }
+    private fun recordSide(window: SideWindow, event: String) {
+        val line = "${window.id}:${window.kind}:$event"
+        appendHistory(line)
+        Log.i("KazumiVR", "Side route $line")
+    }
+
+    override fun dump(prefix: String, fd: java.io.FileDescriptor?, writer: java.io.PrintWriter, args: Array<out String>?) {
+        super.dump(prefix, fd, writer, args)
+        writer.println("${prefix}KazumiVR first: ${firstHistory.joinToString(" ")}")
+        writer.println("${prefix}KazumiVR routes: ${sideHistory.joinToString(" ")}")
+    }
+
+    private fun openSide(id: Int, state: String, kind: String) {
         if (sideEntities.containsKey(id)) return
         val limit = if (cinema) CinemaLayout.panelLimit else 4
         if (sides.size >= limit) {
@@ -764,40 +869,85 @@ class TheaterActivity : AppSystemActivity() {
                 it.anchor * Pose(Vector3(0f), Quaternion.fromEuler(0f, 47f, 0f))
             ), .54f, .72f)
         } ?: sideFrame(slot)
+        val lease = SidePool.reserve(id, state) ?: return
+        openedAt = android.os.SystemClock.uptimeMillis()
+        if (firstOpenedAt == 0L) firstOpenedAt = openedAt
+        gestures.displayChanged()
         val entity = Entity.create()
-        val window = SideWindow(id, slot, frame, messenger)
+        val window = SideWindow(id, slot, frame, lease, kind)
         sides[entity] = window
-        messenger.setMessageHandler(window.frameChannel) { pixels, reply ->
-            try {
-                if (pixels != null && sides[entity] === window) drawSide(entity, window, pixels)
-            } finally {
-                reply.reply(null)
-            }
-        }
+        recordSide(window, "activity")
         sideEntities[id] = entity
         entity.setComponents(
-            Panel(R.id.side_panel),
+            Panel(lease.registration),
             Transform(frame.pose),
             Scale(sideScale(frame)),
-            Visible(false),
+            Visible(true),
         )
         sendLayout(entity)
-        Log.d("KazumiVR", "Side opened: id=$id slot=$slot count=${sides.size}")
+        Log.i("KazumiVR", "Side opened: id=$id slot=$slot count=${sides.size}")
+    }
+
+    // A fifth open can arrive while the previous host is finishing. Never
+    // reuse its Activity registration before onDestroy has detached the engine.
+    private class PendingSide(val state: String, val kind: String, val result: MethodChannel.Result)
+    private val sideHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val pendingSides = linkedMapOf<Int, PendingSide>()
+
+    internal fun resumeSideOpens() {
+        while (pendingSides.isNotEmpty() && SidePool.available()) {
+            val id = pendingSides.keys.first()
+            val request = pendingSides.remove(id) ?: continue
+            sideHandler.removeCallbacksAndMessages(request)
+            openSide(id, request.state, request.kind)
+            request.result.success(id in sideEntities)
+        }
     }
 
     private fun closeSide(id: Int) {
-        val entity = sideEntities.remove(id) ?: return
-        sides.remove(entity)?.let {
-            it.messenger.setMessageHandler(it.frameChannel, null)
-            it.view?.cancelTouch()
+        pendingSides.remove(id)?.let {
+            sideHandler.removeCallbacksAndMessages(it)
+            it.result.success(false)
         }
-        entity.destroy()
-        Log.d("KazumiVR", "Side closed: id=$id count=${sides.size}")
+        val entity = sideEntities.remove(id) ?: return
+        val window = sides.remove(entity) ?: return
+        window.visible = false
+        gestures.forgetSide(entity)
+        val lease = window.direct
+        if (!lease.close()) return
+        // Stop hit testing and hide this layer immediately. Keep its container
+        // and surface alive for the last queued input, including CANCEL.
+        entity.setComponent(Visible(false))
+        lease.panel?.setIsVisible(false)
+        recordSide(window, "hidden")
+        SidePool.drain(lease) {
+            recordSide(window, "destroy")
+            entity.destroy()
+        }
     }
 
-    fun handleSide(call: MethodCall, result: MethodChannel.Result, messenger: BinaryMessenger) {
+    fun handleSide(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "open" -> openSide(call.arguments as Int, messenger)
+            "openDirect" -> {
+                val id = call.argument<Int>("id")!!
+                val state = call.argument<String>("state")!!
+                val kind = call.argument<String>("kind")!!
+                openSide(id, state, kind)
+                if (id in sideEntities) return result.success(true)
+                val pending = PendingSide(state, kind, result)
+                pendingSides[id] = pending
+                sideHandler.postAtTime({
+                    if (pendingSides[id] === pending) closeSide(id)
+                }, pending, android.os.SystemClock.uptimeMillis() + 4500)
+                return
+            }
+            "sync" -> {
+                val id = call.argument<Int>("id")!!
+                sideEntities[id]?.let { sides[it]?.direct }?.let {
+                    it.state = call.argument<String>("state")!!
+                    it.show()
+                }
+            }
             "close" -> closeSide(call.arguments as Int)
             else -> return result.notImplemented()
         }
@@ -807,7 +957,9 @@ class TheaterActivity : AppSystemActivity() {
     fun back(panel: Entity) {
         if (isSign(panel)) return
         if (panel == library) navigation?.popRoute()
-        else sides[panel]?.let { sideChannel?.invokeMethod("back", it.id) }
+        else sides[panel]?.let {
+            it.direct.host?.session?.channel?.invokeMethod("back", it.id)
+        }
     }
 
     private fun endMovie(session: Int) {
@@ -877,6 +1029,73 @@ class TheaterActivity : AppSystemActivity() {
             window.slot = index
             window.docked = true
             updateFrame(entity, sideFrame(index))
+        }
+    }
+
+    private lateinit var curtain: Entity
+    private var curtainView: android.view.View? = null
+    private var transition: (() -> Unit)? = null
+    private val curtainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var curtainFade: ValueAnimator? = null
+
+    // Cover all spatial layers, including passthrough and the detached side windows.
+    fun coveringCinemaChange(): Boolean {
+        if (transition == null) return false
+        val viewer = scene.getViewerPose()
+        curtain.setComponent(Transform(viewer * Pose(Vector3(0f, 0f, .55f))))
+        return true
+    }
+
+    private fun finishTransition() {
+        val done = transition ?: return
+        transition = null
+        curtainHandler.removeCallbacksAndMessages(null)
+        curtainFade?.removeAllListeners()
+        curtainFade?.cancel()
+        curtainFade = null
+        curtainView?.setBackgroundColor(0)
+        curtain.setComponent(Visible(false))
+        done()
+    }
+
+    private fun fadeCurtain(from: Int, to: Int, after: () -> Unit) {
+        curtainFade = ValueAnimator.ofInt(from, to).apply {
+            duration = 160L
+            addUpdateListener {
+                curtainView?.setBackgroundColor((it.animatedValue as Int) shl 24)
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    curtainHandler.postDelayed({ after() }, 55L)
+                }
+            })
+        }
+        curtainFade?.start()
+    }
+
+    private fun switchCinema(enabled: Boolean, done: () -> Unit = {}) {
+        if (transition != null || enabled == cinema) {
+            done()
+            return
+        }
+        changeBehindCurtain({ setCinema(enabled) }, done)
+    }
+
+    private fun changeBehindCurtain(change: () -> Unit, done: () -> Unit = {}) {
+        if (transition != null) {
+            done()
+            return
+        }
+        gestures.cancel()
+        transition = done
+        coveringCinemaChange()
+        curtain.setComponent(Visible(true))
+        fadeCurtain(0, 255) {
+            try {
+                change()
+            } finally {
+                curtainHandler.postDelayed({ fadeCurtain(255, 0, ::finishTransition) }, 100L)
+            }
         }
     }
 
@@ -965,6 +1184,14 @@ class TheaterActivity : AppSystemActivity() {
     }
 
     fun handle(call: MethodCall, result: MethodChannel.Result) {
+        if (cinema && (call.method == "panorama" || call.method == "builtinPanorama" ||
+                (call.method == "panel" && (call.arguments == "pass" || call.arguments == "dark")))) {
+            changeBehindCurtain({
+                val key = call.arguments as String
+                if (call.method == "panorama") loadPanorama(key) else restoreEnvironment(key)
+            }) { result.success(null) }
+            return
+        }
         when (call.method) {
             "beginCenterPreview" -> return result.success(beginPreview())
             "previewCenter" -> preview?.let {
@@ -994,7 +1221,15 @@ class TheaterActivity : AppSystemActivity() {
                 }
                 if (ambientEnabled) syncAmbient()
             }
+            "mainTouch" -> when (call.arguments) {
+                0 -> traceMain("flutterDown")
+                1 -> traceMain("flutterUp")
+                2 -> traceMain("flutterMovedUp")
+                3 -> traceMain("flutterCancel")
+                else -> Unit
+            }
             "preferences" -> return result.success(mapOf(
+                "traceTouches" to packageName.endsWith(".dev"),
                 "lockVideoAspect" to lockVideoAspect,
                 "ambient" to ambientEnabled,
                 "featherWidth" to preferences.getInt("featherWidth", 15).coerceIn(0, 60),
@@ -1012,7 +1247,8 @@ class TheaterActivity : AppSystemActivity() {
                 // Native calls must also honour the persisted safety acknowledgement.
                 if (enabled && !preferences.getBoolean("cinemaAcknowledged", false) &&
                     call.argument<Boolean>("confirmed") != true) return result.success(false)
-                return result.success(setCinema(enabled))
+                switchCinema(enabled) { result.success(cinema) }
+                return
             }
             "getControls" -> return result.success(tuning.asMap())
             "setControls" -> {
@@ -1194,8 +1430,12 @@ class TheaterActivity : AppSystemActivity() {
     override fun onSessionStateChanged(state: SessionState) {
         super.onSessionStateChanged(state)
         focused = state == SessionState.FOCUSED
+        if (!focused) finishTransition()
         if (activeSession != 0) syncAmbient()
-        if (state != SessionState.FOCUSED && ::gestures.isInitialized) gestures.cancel()
+        if (state != SessionState.FOCUSED && ::gestures.isInitialized) {
+            clearThumbKeys()
+            gestures.cancel()
+        }
         if (state == SessionState.STOPPING && activeSession != 0) channel?.invokeMethod("pause", null)
         if (state == SessionState.FOCUSED && ::gestures.isInitialized) {
             if (restoreRate) {
@@ -1208,6 +1448,7 @@ class TheaterActivity : AppSystemActivity() {
     }
 
     override fun onSpatialShutdown() {
+        finishTransition()
         sampler.run(false, clear = true)
         finishMovieResize()
         if (current === this) {
@@ -1216,7 +1457,10 @@ class TheaterActivity : AppSystemActivity() {
         }
         panoramaVersion++
         panoramaLoader.shutdownNow()
-        sides.values.forEach { it.messenger.setMessageHandler(it.frameChannel, null) }
+        sideHandler.removeCallbacksAndMessages(null)
+        pendingSides.values.forEach { it.result.success(false) }
+        pendingSides.clear()
+        SidePool.shutdown()
         sides.clear()
         sideEntities.clear()
         cinemaScene?.destroy()

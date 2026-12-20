@@ -1,3 +1,5 @@
+import 'package:kazumi/pages/settings/danmaku/danmaku_window.dart';
+import 'package:kazumi/pages/video/quest_side_panel.dart';
 import 'package:canvas_danmaku/canvas_danmaku.dart';
 import 'package:flutter/material.dart';
 
@@ -48,14 +50,17 @@ Future<void> showDanmakuSettingsSheet({
 }
 
 class DanmakuSettingsSheet extends StatefulWidget {
-  final DanmakuController danmakuController;
-  final VoidCallback onUpdateDanmakuSpeed;
+  final DanmakuController? danmakuController;
+  final WindowData? data;
+  final Future<dynamic> Function(WindowData)? send;
+  const DanmakuSettingsSheet.window(this.data,this.send,this.onClose,{super.key}):danmakuController=null,onTimelineOffsetChanged=null,onUpdateDanmakuSpeed=null;
+  final VoidCallback? onUpdateDanmakuSpeed;
 
   final VoidCallback? onClose;
   final VoidCallback? onTimelineOffsetChanged;
 
   const DanmakuSettingsSheet({
-    super.key,
+    super.key, this.data,this.send,
     this.onClose,
     this.onTimelineOffsetChanged,
     required this.danmakuController,
@@ -71,13 +76,27 @@ class _DanmakuSettingsSheetState extends State<DanmakuSettingsSheet> {
   late double _duration;
   late double _borderSize;
 
-  DanmakuOption get _option => widget.danmakuController.option;
+  late final remote = widget.data == null ? null : DanmakuMirror(widget.data!,widget.send!);
+  late final prefs = DanmakuPreferences.window(remote);
+  DanmakuOption get _option => remote?.option ?? widget.danmakuController!.option;
+
+  @override
+  void didUpdateWidget(DanmakuSettingsSheet oldWidget){
+    super.didUpdateWidget(oldWidget);
+    if(widget.data != oldWidget.data) remote?.syncRules(widget.data!['rules']);
+  }
+
+  @override
+  void dispose(){
+    remote?.changes.close();
+    super.dispose();
+  }
 
   @override
   void initState() {
     super.initState();
-    _borderSize = GStorage.getSetting(SettingsKeys.danmakuBorderSize);
-    _duration = GStorage.getSetting(SettingsKeys.danmakuDuration);
+    _borderSize = prefs.getSetting(SettingsKeys.danmakuBorderSize);
+    _duration = prefs.getSetting(SettingsKeys.danmakuDuration);
   }
 
   void _open(_DanmakuSettingsDestination destination) {
@@ -88,16 +107,18 @@ class _DanmakuSettingsSheetState extends State<DanmakuSettingsSheet> {
     }
     navigator.push(MaterialPageRoute<void>(
       builder: (_) => switch (destination) {
-        _DanmakuSettingsDestination.shield => const DanmakuShieldSettingsSheet(),
+        _DanmakuSettingsDestination.shield => DanmakuShieldSettingsSheet(remote:remote),
         _DanmakuSettingsDestination.timeOffset => DanmakuTimeOffsetSheet(
-          onTimelineOffsetChanged: widget.onTimelineOffsetChanged,
+          prefs:prefs, onTimelineOffsetChanged: widget.onTimelineOffsetChanged,
         ),
       },
-    ));
+    )).then((_){if(mounted)setState((){});});
   }
 
   void _applyOption(DanmakuOption option) {
-    setState(() => widget.danmakuController.updateOption(option));
+    setState((){
+      if(remote!=null){remote!.option=option;}else{widget.danmakuController!.updateOption(option);}
+    });
   }
 
   @override
@@ -120,14 +141,14 @@ class _DanmakuSettingsSheetState extends State<DanmakuSettingsSheet> {
               children: [
                 ContentSection.group(title: '显示效果', children: [
                   if (QuestTheater.enabled) ...[
-                    const QuestDanmakuTile(),
+                    QuestDanmakuTile(prefs:prefs),
                     SettingsTile.switchTile(
                       title: const Text('弹幕描边'),
                       initialValue: _option.strokeWidth > 0,
                       onToggle: (next) {
                         final enabled = next ?? _option.strokeWidth == 0;
                         _applyOption(_option.copyWith(strokeWidth: enabled ? _borderSize : 0));
-                        GStorage.putSetting(SettingsKeys.danmakuBorder, enabled);
+                        prefs.putSetting(SettingsKeys.danmakuBorder, enabled);
                       },
                     ),
                     if (_option.strokeWidth > 0)
@@ -139,7 +160,7 @@ class _DanmakuSettingsSheetState extends State<DanmakuSettingsSheet> {
                         onChanged: (value) {
                           _borderSize = (value * 10).round() / 10;
                           _applyOption(_option.copyWith(strokeWidth: _borderSize));
-                          GStorage.putSetting(SettingsKeys.danmakuBorderSize, _borderSize);
+                          prefs.putSetting(SettingsKeys.danmakuBorderSize, _borderSize);
                         },
                       ),
                     SettingsSliderTile(
@@ -149,7 +170,7 @@ class _DanmakuSettingsSheetState extends State<DanmakuSettingsSheet> {
                       min: 1, max: 9, divisions: 8,
                       onChanged: (value) {
                         _applyOption(_option.copyWith(fontWeight: value.round()));
-                        GStorage.putSetting(SettingsKeys.danmakuFontWeight, value.round());
+                        prefs.putSetting(SettingsKeys.danmakuFontWeight, value.round());
                       },
                     ),
                   ],
@@ -162,7 +183,7 @@ class _DanmakuSettingsSheetState extends State<DanmakuSettingsSheet> {
                     onChanged: (value) {
                       final fontSize = value.floorToDouble();
                       _applyOption(_option.copyWith(fontSize: fontSize));
-                      GStorage.putSetting<double>(
+                      prefs.putSetting<double>(
                           SettingsKeys.danmakuFontSize, fontSize);
                     },
                   ),
@@ -175,7 +196,7 @@ class _DanmakuSettingsSheetState extends State<DanmakuSettingsSheet> {
                     valueLabel: '${(_option.opacity * 100).round()}%',
                     onChanged: (value) {
                       _applyOption(_option.copyWith(opacity: value));
-                      GStorage.putSetting<double>(SettingsKeys.danmakuOpacity,
+                      prefs.putSetting<double>(SettingsKeys.danmakuOpacity,
                           double.parse(value.toStringAsFixed(2)));
                     },
                   ),
@@ -189,7 +210,7 @@ class _DanmakuSettingsSheetState extends State<DanmakuSettingsSheet> {
                     valueLabel: '${(_option.area * 100).round()}%',
                     onChanged: (value) {
                       _applyOption(_option.copyWith(area: value));
-                      GStorage.putSetting<double>(
+                      prefs.putSetting<double>(
                           SettingsKeys.danmakuArea, value);
                     },
                   ),
@@ -204,7 +225,7 @@ class _DanmakuSettingsSheetState extends State<DanmakuSettingsSheet> {
                     onChanged: (value) {
                       final lineHeight = double.parse(value.toStringAsFixed(1));
                       _applyOption(_option.copyWith(lineHeight: lineHeight));
-                      GStorage.putSetting<double>(
+                      prefs.putSetting<double>(
                           SettingsKeys.danmakuLineHeight, lineHeight);
                     },
                   ),
@@ -215,16 +236,16 @@ class _DanmakuSettingsSheetState extends State<DanmakuSettingsSheet> {
                   child: Wrap(spacing: 8, runSpacing: 8, children: [
                     _typeChip('滚动', !_option.hideScroll, (show) {
                       _applyOption(_option.copyWith(hideScroll: !show));
-                      GStorage.putSetting<bool>(
+                      prefs.putSetting<bool>(
                           SettingsKeys.danmakuScroll, show);
                     }),
                     _typeChip('顶部', !_option.hideTop, (show) {
                       _applyOption(_option.copyWith(hideTop: !show));
-                      GStorage.putSetting<bool>(SettingsKeys.danmakuTop, show);
+                      prefs.putSetting<bool>(SettingsKeys.danmakuTop, show);
                     }),
                     _typeChip('底部', !_option.hideBottom, (show) {
                       _applyOption(_option.copyWith(hideBottom: !show));
-                      GStorage.putSetting<bool>(
+                      prefs.putSetting<bool>(
                           SettingsKeys.danmakuBottom, show);
                     }),
                   ]),
@@ -246,34 +267,34 @@ class _DanmakuSettingsSheetState extends State<DanmakuSettingsSheet> {
                     onChanged: (value) {
                       final duration = value.roundToDouble();
                       setState(() => _duration = duration);
-                      GStorage.putSetting<double>(
+                      prefs.putSetting<double>(
                           SettingsKeys.danmakuDuration, duration);
-                      widget.onUpdateDanmakuSpeed();
+                      widget.onUpdateDanmakuSpeed?.call();
                     },
                   ),
                   SettingsTile.switchTile(
                     onToggle: (value) {
                       bool followSpeed = value ??
-                          !GStorage.getSetting<bool>(
+                          !prefs.getSetting<bool>(
                               SettingsKeys.danmakuFollowSpeed);
-                      GStorage.putSetting<bool>(
+                      prefs.putSetting<bool>(
                           SettingsKeys.danmakuFollowSpeed, followSpeed);
-                      widget.onUpdateDanmakuSpeed();
+                      widget.onUpdateDanmakuSpeed?.call();
                       setState(() {});
                     },
                     title: Text('跟随视频倍速'),
-                    initialValue: GStorage.getSetting<bool>(
+                    initialValue: prefs.getSetting<bool>(
                         SettingsKeys.danmakuFollowSpeed),
                   ),
                 ]),
                 const SizedBox(height: 24),
                 ContentSection.group(title: '校准与过滤', children: [
-                  const DanmakuChConvertTile(),
+                  DanmakuChConvertTile(prefs:prefs),
                   SettingsTile(
                     leading: Icons.sync_rounded,
                     title: const Text('时间校准'),
                     description: Text(formatDanmakuTimeOffset(
-                      normalizeDanmakuTimeOffset(GStorage.getSetting<double>(
+                      normalizeDanmakuTimeOffset(prefs.getSetting<double>(
                           SettingsKeys.danmakuTimeOffset)),
                     )),
                     onPressed: (_) => _open(_DanmakuSettingsDestination.timeOffset),

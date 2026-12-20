@@ -63,6 +63,11 @@ class SettingsKeys {
     true,
     group: SettingGroup.update,
   );
+  static const includeQuestBeta = SettingKey<bool>(
+    'includeQuestBeta',
+    false,
+    group: SettingGroup.update,
+  );
   static const lastUpstream = SettingKey<String>(
     'lastKazumiVersion',
     '',
@@ -590,6 +595,7 @@ class SettingsKeys {
     hardwareDecoder,
     searchEnhanceEnable,
     autoQuestUpdates,
+    includeQuestBeta,
     lastUpstream,
     ignoredUpstream,
     checkPluginUpdateOnStartup,

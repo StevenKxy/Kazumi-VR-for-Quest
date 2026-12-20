@@ -1,9 +1,12 @@
+import 'package:kazumi/pages/settings/danmaku/danmaku_window.dart';
 import 'package:flutter/material.dart';
 import 'package:kazumi/bean/settings/settings_list.dart';
 import 'package:kazumi/services/storage/storage.dart';
 
 class QuestDanmakuTile extends StatefulWidget {
-  const QuestDanmakuTile({super.key});
+  const QuestDanmakuTile({super.key, this.prefs = const DanmakuPreferences()});
+
+  final DanmakuPreferences prefs;
 
   @override
   State<QuestDanmakuTile> createState() => _QuestDanmakuTileState();
@@ -15,7 +18,10 @@ class _QuestDanmakuTileState extends State<QuestDanmakuTile> {
   Future<void> _saveDistance(double value) async {
     final distance = value.round().clamp(0, 100).toInt();
     setState(() => _pendingDistance = distance);
-    await GStorage.putSetting(SettingsKeys.questDanmakuDepthPercent, distance);
+    await widget.prefs.putSetting(
+      SettingsKeys.questDanmakuDepthPercent,
+      distance,
+    );
     if (mounted && _pendingDistance == distance) {
       setState(() => _pendingDistance = null);
     }
@@ -25,17 +31,17 @@ class _QuestDanmakuTileState extends State<QuestDanmakuTile> {
   Widget build(BuildContext context) {
     const key = SettingsKeys.questFloatingDanmaku;
     return StreamBuilder<void>(
-      stream: GStorage.watchSettings([
+      stream: widget.prefs.watchSettings([
         key,
         SettingsKeys.questDanmakuDepthPercent,
       ]),
       builder: (context, _) {
-        final floating = GStorage.getSetting(key);
+        final floating = widget.prefs.getSetting(key);
         final distance =
             _pendingDistance ??
-            GStorage.getSetting(
-              SettingsKeys.questDanmakuDepthPercent,
-            ).clamp(0, 100);
+            widget.prefs
+                .getSetting(SettingsKeys.questDanmakuDepthPercent)
+                .clamp(0, 100);
         return Column(
           children: [
             SettingsTile.switchTile(
@@ -45,7 +51,8 @@ class _QuestDanmakuTileState extends State<QuestDanmakuTile> {
                 floating ? '0% 贴合荧幕，100% 前移 40 厘米' : '原版弹幕，显示在画面内',
               ),
               initialValue: floating,
-              onToggle: (value) => GStorage.putSetting(key, value ?? !floating),
+              onToggle: (value) =>
+                  widget.prefs.putSetting(key, value ?? !floating),
             ),
             if (floating)
               SettingsSliderTile(

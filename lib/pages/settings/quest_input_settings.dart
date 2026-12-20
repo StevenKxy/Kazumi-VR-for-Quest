@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_modular/flutter_modular.dart';
 import 'package:kazumi/bean/settings/settings_detail_scaffold.dart';
 import 'package:kazumi/bean/settings/settings_list.dart';
 import 'package:kazumi/services/platform/quest_theater.dart';
@@ -79,6 +80,18 @@ class _QuestInputSettingsState extends State<QuestInputSettings> {
           ? const Center(child: CircularProgressIndicator())
           : SettingsList(
               sections: [
+                SettingsSection(
+                  title: const Text('使用帮助'),
+                  tiles: [
+                    SettingsTile(
+                      leading: Icons.sports_esports_rounded,
+                      title: const Text('手柄控制指南'),
+                      description: const Text('手柄操作、荧幕调整与空间观影'),
+                      onPressed: (context) =>
+                          context.pushNamed('/settings/controls'),
+                    ),
+                  ],
+                ),
                 SettingsSection(
                   title: const Text('按键'),
                   bottomInfo: const Text('阈值越小，扳机越灵敏。仅在系统提供扳机行程时生效。'),

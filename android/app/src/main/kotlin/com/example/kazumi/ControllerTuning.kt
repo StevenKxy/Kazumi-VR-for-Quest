@@ -37,3 +37,44 @@ internal data class ControllerTuning(
         )
     }
 }
+
+// Android axis delivery may pause when a new display takes focus. Resolve
+// each hand independently and emit only transitions of the combined state.
+internal class TriggerInput {
+    private var lastSample = -1L
+    private var pressureDown = false
+    var down = false
+        private set
+    var digital = true
+        private set
+
+    fun sample(value: Float, time: Long, tuning: ControllerTuning) {
+        if (time < lastSample || (lastSample < 0 && !down && value <= 0f)) return
+        lastSample = time
+        pressureDown = tuning.pressed(value, pressureDown)
+        if (!down || pressureDown) digital = false
+    }
+
+    fun update(rawDown: Boolean, edge: Boolean, now: Long): Boolean {
+        // Constant pressure need not produce MOVE events. Only switch on a
+        // real SDK transition, never release a held trigger on a timer.
+        if (edge && (lastSample < 0 || now - lastSample > 80L)) digital = true
+        val next = if (digital) rawDown else pressureDown
+        val changed = next != down
+        down = next
+        return changed
+    }
+
+    fun displayChanged() {
+        // Invalidate the old display's idle sample without cancelling a drag.
+        if (!down) reset()
+        else lastSample = -1L
+    }
+
+    fun reset() {
+        lastSample = -1L
+        pressureDown = false
+        down = false
+        digital = true
+    }
+}

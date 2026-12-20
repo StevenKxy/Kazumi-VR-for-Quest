@@ -72,7 +72,8 @@ internal object CinemaLayout {
         val yaw = when (slot) { 1 -> -24f; 2 -> 24f; else -> 0f }
         val rotation = axis * Quaternion.fromEuler(0f, yaw, 0f) * Quaternion.fromEuler(36f, 0f, 0f)
         // Start at the same physical width as the grip's lower zoom limit.
-        return ScreenFrame(Pose(viewer + rotation * Vector3(0f, 0f, popupDistance), rotation),
+        val lateral = when (slot) { 1 -> -.09f; 2 -> .09f; else -> 0f }
+        return ScreenFrame(Pose(viewer + rotation * Vector3(lateral, 0f, popupDistance), rotation),
             MIN_PANEL_SIZE, MIN_PANEL_SIZE * 4f / 3f)
     }
 

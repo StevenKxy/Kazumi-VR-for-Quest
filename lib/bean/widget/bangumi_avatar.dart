@@ -1,14 +1,11 @@
+import 'package:kazumi/services/network/quest_window_images.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:kazumi/services/platform/quest_theater.dart';
 import 'package:kazumi/services/logging/logger.dart';
 
 class BangumiAvatar extends StatelessWidget {
-  const BangumiAvatar({
-    super.key,
-    required this.imageUrl,
-    this.radius,
-  });
+  const BangumiAvatar({super.key, required this.imageUrl, this.radius});
 
   final String imageUrl;
   final double? radius;
@@ -23,7 +20,9 @@ class BangumiAvatar extends StatelessWidget {
       return ClipOval(
         child: Image(
           image: ResizeImage(
-            CachedNetworkImageProvider(imageUrl),
+            QuestTheater.windowEngine
+                ? QuestWindowImage(imageUrl)
+                : CachedNetworkImageProvider(imageUrl),
             width: pixels,
             height: pixels,
           ),
@@ -32,10 +31,11 @@ class BangumiAvatar extends StatelessWidget {
           fit: BoxFit.cover,
           filterQuality: FilterQuality.low,
           errorBuilder: (_, error, _) {
-            KazumiLogger().w(
-              'BangumiAvatar: VR image load failed',
-              error: error,
-            );
+            if (!QuestTheater.windowEngine)
+              KazumiLogger().w(
+                'BangumiAvatar: VR image load failed',
+                error: error,
+              );
             return _fallback();
           },
         ),
@@ -49,19 +49,13 @@ class BangumiAvatar extends StatelessWidget {
       placeholder: (context, url) => _fallback(),
       errorWidget: (context, url, error) => _fallback(),
       errorListener: (error) {
-        KazumiLogger().w(
-          'BangumiAvatar: image load failed',
-          error: error,
-        );
+        KazumiLogger().w('BangumiAvatar: image load failed', error: error);
       },
     );
   }
 
   Widget _avatar(ImageProvider<Object> provider) {
-    return CircleAvatar(
-      radius: radius,
-      backgroundImage: provider,
-    );
+    return CircleAvatar(radius: radius, backgroundImage: provider);
   }
 
   Widget _fallback() {

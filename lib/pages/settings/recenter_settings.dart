@@ -26,10 +26,19 @@ Future<void> showRecenterSettings(BuildContext context) async {
                 const _ScreenPreview(),
                 QuestSidePanel(
                   onClose: close,
-                  builder: (_) => _RecenterControls(
-                    initial: initial,
-                    cancel: close,
-                    save: () => Navigator.of(dialog).pop(true),
+                  binding: WindowBinding.page(
+                    QuestPanelKind.recenter,
+                    data: {'initial': initial},
+                    action: (cmd) async {
+                      if (!dialog.mounted) return null;
+                      if (cmd['op'] == 'save') Navigator.of(dialog).pop(true);
+                      if (cmd['op'] == 'preview')
+                        await QuestTheater.channel.invokeMethod<void>(
+                          'previewCenter',
+                          cmd['values'],
+                        );
+                      return null;
+                    },
                   ),
                 ),
               ],
@@ -74,28 +83,34 @@ class _ScreenPreview extends StatelessWidget {
   }
 }
 
-class _RecenterControls extends StatefulWidget {
-  const _RecenterControls({
+class RecenterControls extends StatefulWidget {
+  const RecenterControls({
+    this.preview,
     required this.initial,
     required this.cancel,
     required this.save,
   });
 
+  final ValueChanged<List<double>>? preview;
   final List<double> initial;
   final VoidCallback cancel;
   final VoidCallback save;
 
   @override
-  State<_RecenterControls> createState() => _RecenterControlsState();
+  State<RecenterControls> createState() => RecenterControlsState();
 }
 
-class _RecenterControlsState extends State<_RecenterControls> {
+class RecenterControlsState extends State<RecenterControls> {
   late double distance = widget.initial[0];
   late double pitch = widget.initial[1];
   late double roll = widget.initial[2];
 
   void _update(VoidCallback change) {
     setState(change);
+    if (widget.preview != null) {
+      widget.preview!([distance, pitch, roll]);
+      return;
+    }
     unawaited(
       QuestTheater.channel.invokeMethod<void>('previewCenter', [
         distance,
@@ -149,7 +164,7 @@ class _RecenterControlsState extends State<_RecenterControls> {
           onChanged: (value) => _update(() => roll = value),
         ),
         Text(
-          '俯仰角为正时荧幕上移。旋转沿视线方向顺时针进行。',
+          '以回正时的头显朝向为基准。俯仰角为正时荧幕上移。旋转沿视线方向顺时针进行。',
           style: Theme.of(context).textTheme.bodySmall,
         ),
       ],

@@ -1,3 +1,4 @@
+import 'package:kazumi/pages/video/quest_window_app.dart';
 import 'package:kazumi/services/platform/quest_theater.dart';
 import 'package:flutter/material.dart';
 import 'package:kazumi/app_module.dart';
@@ -18,6 +19,9 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:kazumi/services/platform/webview_feature_service.dart';
 import 'package:kazumi/bean/dialog/dialog_helper.dart';
 import 'package:kazumi/navigation.dart';
+
+@pragma('vm:entry-point')
+void questWindowMain() => runQuestWindow();
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();

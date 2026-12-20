@@ -1,48 +1,48 @@
+import 'package:kazumi/pages/settings/danmaku/danmaku_window.dart';
 import 'dart:async';
-import 'package:kazumi/bean/settings/settings_list.dart';
 import 'dart:io';
-import 'package:kazumi/services/platform/quest_theater.dart';
-import 'package:kazumi/services/platform/quest_danmaku.dart';
-import 'package:flutter_volume_controller/flutter_volume_controller.dart';
-import 'package:kazumi/pages/video/quest_side_panel.dart';
-import 'package:kazumi/pages/settings/danmaku/danmaku_settings_sheet.dart';
-import 'package:kazumi/pages/player/player_item_panel.dart';
-import 'package:kazumi/pages/player/player_keyboard_shortcuts.dart';
-import 'package:kazumi/pages/player/controller/player_super_resolution.dart';
-import 'package:kazumi/pages/player/super_resolution_dialog.dart';
-import 'package:kazumi/pages/player/player_panel_hold.dart';
-import 'package:kazumi/pages/player/player_pointer_interaction.dart';
-import 'package:kazumi/pages/player/player_gesture_detector.dart';
-import 'package:kazumi/pages/player/player_screenshot_feedback_overlay.dart';
-import 'package:kazumi/pages/player/player_screenshot_sheet.dart';
-import 'package:kazumi/pages/player/controller/player_screenshot_controller.dart';
-import 'package:kazumi/pages/player/syncplay_sheet.dart';
-import 'package:kazumi/utils/constants.dart';
-import 'package:kazumi/services/logging/logger.dart';
-import 'package:kazumi/services/player/pip_utils.dart';
-import 'package:kazumi/services/sync/webdav.dart';
+import 'package:canvas_danmaku/canvas_danmaku.dart';
 import 'package:flutter/gestures.dart';
-import 'package:kazumi/pages/player/player_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:flutter_modular/flutter_modular.dart';
-import 'package:kazumi/pages/video/video_controller.dart';
-import 'package:canvas_danmaku/canvas_danmaku.dart';
+import 'package:flutter_volume_controller/flutter_volume_controller.dart';
 import 'package:kazumi/bean/dialog/dialog_helper.dart';
-import 'package:kazumi/pages/player/video_details_sheet.dart';
-import 'package:screen_brightness_platform_interface/screen_brightness_platform_interface.dart';
-import 'package:kazumi/pages/history/history_controller.dart';
-import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/modules/danmaku/danmaku_module.dart';
-import 'package:kazumi/pages/player/danmaku_source_sheet.dart';
-import 'package:kazumi/pages/player/player_item_surface.dart';
-import 'package:mobx/mobx.dart' as mobx;
+import 'package:kazumi/pages/history/history_controller.dart';
 import 'package:kazumi/pages/my/my_controller.dart';
-import 'package:saver_gallery/saver_gallery.dart';
-import 'package:kazumi/services/player/audio_controller.dart';
-import 'package:kazumi/services/player/timed_shutdown_service.dart';
-import 'package:kazumi/utils/device.dart';
+import 'package:kazumi/pages/player/controller/player_screenshot_controller.dart';
+import 'package:kazumi/pages/player/controller/player_super_resolution.dart';
+import 'package:kazumi/pages/player/danmaku_source_sheet.dart';
+import 'package:kazumi/pages/player/player_controller.dart';
+import 'package:kazumi/pages/player/player_gesture_detector.dart';
+import 'package:kazumi/pages/player/player_item_panel.dart';
+import 'package:kazumi/pages/player/player_item_surface.dart';
+import 'package:kazumi/pages/player/player_keyboard_shortcuts.dart';
+import 'package:kazumi/pages/player/player_panel_hold.dart';
+import 'package:kazumi/pages/player/player_pointer_interaction.dart';
+import 'package:kazumi/pages/player/player_screenshot_feedback_overlay.dart';
+import 'package:kazumi/pages/player/player_screenshot_sheet.dart';
+import 'package:kazumi/pages/player/quest_ambient_controls.dart';
+import 'package:kazumi/pages/player/super_resolution_dialog.dart';
+import 'package:kazumi/pages/player/syncplay_sheet.dart';
+import 'package:kazumi/pages/player/video_details_sheet.dart';
+import 'package:kazumi/pages/video/quest_side_panel.dart';
+import 'package:kazumi/pages/video/video_controller.dart';
+import 'package:kazumi/services/logging/logger.dart';
 import 'package:kazumi/services/platform/player_menu_service.dart';
+import 'package:kazumi/services/platform/quest_danmaku.dart';
+import 'package:kazumi/services/platform/quest_theater.dart';
+import 'package:kazumi/services/player/audio_controller.dart';
+import 'package:kazumi/services/player/pip_utils.dart';
+import 'package:kazumi/services/player/timed_shutdown_service.dart';
+import 'package:kazumi/services/storage/storage.dart';
+import 'package:kazumi/services/sync/webdav.dart';
+import 'package:kazumi/utils/constants.dart';
+import 'package:kazumi/utils/device.dart';
+import 'package:mobx/mobx.dart' as mobx;
+import 'package:saver_gallery/saver_gallery.dart';
+import 'package:screen_brightness_platform_interface/screen_brightness_platform_interface.dart';
 
 class PlayerItem extends StatefulWidget {
   const PlayerItem({
@@ -211,6 +211,7 @@ class _PlayerItemState extends State<PlayerItem>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) async {
     super.didChangeAppLifecycleState(state);
+    if (state != AppLifecycleState.resumed) _finishSpeedHold();
     // The embedded Android panel can pause while the XR scene remains visible.
     // The XR session signals actual shutdown separately.
     if (QuestTheater.enabled) return;
@@ -950,93 +951,15 @@ class _PlayerItemState extends State<PlayerItem>
 
   void _showAmbientSettings() {
     _questSettings.currentState?.open(
-      QuestPanelKind.ambient,
-      (close) => Scaffold(
-        appBar: AppBar(
-          automaticallyImplyLeading: false,
-          title: const Text('环境光'),
-          actions: [
-            IconButton(
-              onPressed: close,
-              tooltip: '关闭窗口',
-              icon: const Icon(Icons.close),
-            ),
-          ],
-        ),
-        body: ListView(
-          children: [
-            ValueListenableBuilder<bool>(
-              valueListenable: QuestTheater.ambient,
-              builder: (_, enabled, _) => SwitchListTile(
-                title: const Text('视频环境光'),
-                value: enabled,
-                onChanged: QuestTheater.setAmbient,
-              ),
-            ),
-            ValueListenableBuilder<bool>(
-              valueListenable: QuestTheater.lockVideoAspect,
-              builder: (_, locked, _) => SwitchListTile(
-                title: const Text('同步锁定长宽比'),
-                value: locked,
-                onChanged: QuestTheater.setVideoAspectLock,
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: Text(
-                '建议开启。仅在开启环境光时锁定视频比例。',
-                softWrap: true,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ),
-            ValueListenableBuilder<int>(
-              valueListenable: QuestTheater.ambientStrength,
-              builder: (_, level, _) => SettingsSliderTile(
-                title: const Text('发散强度'),
-                value: level.toDouble(),
-                valueLabel: '$level%',
-                min: 0,
-                max: 100,
-                divisions: 100,
-                onChanged: QuestTheater.setAmbientStrength,
-                onChangeEnd: (value) =>
-                    QuestTheater.setAmbientStrength(value, save: true),
-              ),
-            ),
-            ValueListenableBuilder<double>(
-              valueListenable: QuestTheater.featherWidth,
-              builder: (_, width, _) => SettingsSliderTile(
-                title: const Text('羽化范围'),
-                value: width,
-                valueLabel: '${width.toStringAsFixed(1)}%',
-                min: 0,
-                max: 6,
-                divisions: 60,
-                onChanged: QuestTheater.setFeatherWidth,
-                onChangeEnd: (value) =>
-                    QuestTheater.setFeatherWidth(value, save: true),
-              ),
-            ),
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text('羽化范围按画面短边的百分比计算，仅在非影院模式下生效。调高强度可扩大荧幕周围的光晕，并增强影院内的反射光。'),
-            ),
-          ],
-        ),
-      ),
+      ambientBinding(),
     );
   }
 
   void _showQuestDanmakuSettings() {
     _questSettings.currentState?.open(
-      QuestPanelKind.danmaku,
-      (close) => DanmakuSettingsSheet(
-        onClose: close,
-        danmakuController: playerController.danmaku.canvasController,
-        onUpdateDanmakuSpeed: playerController.updateDanmakuSpeed,
-        onTimelineOffsetChanged: () {
-          playerController.danmaku.canvasController.clear();
-        },
+      danmakuSettingsBinding(
+        () => playerController.danmaku.canvasController,
+        playerController.updateDanmakuSpeed,
       ),
     );
   }
@@ -1085,14 +1008,22 @@ class _PlayerItemState extends State<PlayerItem>
     );
 
     if (QuestTheater.enabled) {
-      _questSettings.currentState?.open(
+      _questSettings.currentState?.openPage(
         QuestPanelKind.resolution,
-        (close) => dialog(
-          onFinish: (selection) {
-            close();
-            unawaited(_applyResolution(selection));
-          },
-        ),
+        data: {
+          'mode': playerController.playback.superResolutionMode.storageValue,
+          'shader': GStorage.getSetting<int>(
+            SettingsKeys.superResolutionShader,
+          ),
+        },
+        action: (cmd) async {
+          if (mounted && cmd['op'] == 'apply')
+            await _applyResolution((
+              SuperResolutionMode.fromStorageValue(cmd['mode']),
+              SuperResolutionShader.fromStorageValue(cmd['shader']),
+            ));
+          return null;
+        },
       );
       return;
     }
@@ -1181,6 +1112,24 @@ class _PlayerItemState extends State<PlayerItem>
     _progressBarDragHold = null;
     playerController.panel.canHidePlayerPanel = true;
     _startHideTimer();
+  }
+
+  double? _speedBeforeHold;
+  int? _holdPointer;
+
+  void _finishSpeedHold() {
+    final previous = _speedBeforeHold;
+    if (previous == null) return;
+    _speedBeforeHold = null;
+    playerController.panel.showPlaySpeed = false;
+    unawaited(setPlaybackSpeed(previous));
+    if (mounted) setState(() {});
+  }
+
+  void _releaseSpeedPointer(PointerEvent event) {
+    if (event.pointer != _holdPointer) return;
+    _holdPointer = null;
+    _finishSpeedHold();
   }
 
   Future<void> setPlaybackSpeed(double speed) async {
@@ -1330,6 +1279,7 @@ class _PlayerItemState extends State<PlayerItem>
   }
 
   Future<void> _pauseForQuest() async {
+    _finishSpeedHold();
     if (mounted && playerController.playback.playerPlaying) {
       await playerController.pause(enableSync: false);
       if (mounted) _syncTheater();
@@ -1448,16 +1398,14 @@ class _PlayerItemState extends State<PlayerItem>
   void showDanmakuSwitch() {
     if (QuestTheater.enabled) {
       _questSettings.currentState?.open(
-        QuestPanelKind.source,
-        (close) => DanmakuSourceSheet(
-          bangumiId: videoPageController.bangumiItem.id,
-          initialKeyword: videoPageController.title,
-          danmakuController: playerController.danmaku,
-          onBeforeApply: () {
+        danmakuSourceBinding(
+          videoPageController.bangumiItem.id,
+          videoPageController.title,
+          playerController.danmaku,
+          () {
             videoPageController.cancelAutomaticDanmakuLoad();
             playerController.danmaku.canvasController.clear();
           },
-          onClose: close,
         ),
       );
       return;
@@ -1476,11 +1424,7 @@ class _PlayerItemState extends State<PlayerItem>
   void showVideoInfo() {
     if (QuestTheater.enabled) {
       _questSettings.currentState?.open(
-        QuestPanelKind.videoDetails,
-        (close) => VideoDetailsSheet(
-          playerController: playerController,
-          onClose: close,
-        ),
+        detailsBinding(playerController),
       );
       return;
     }
@@ -1488,6 +1432,12 @@ class _PlayerItemState extends State<PlayerItem>
   }
 
   void showSyncPlayPanel() {
+    if (QuestTheater.enabled) {
+      _questSettings.currentState?.open(
+        syncBinding(playerController, widget.changeEpisode),
+      );
+      return;
+    }
     showSyncPlaySheet(
       context,
       playerController: playerController,
@@ -1631,6 +1581,10 @@ class _PlayerItemState extends State<PlayerItem>
 
   @override
   void dispose() {
+    if (_speedBeforeHold != null) {
+      unawaited(setPlaybackSpeed(_speedBeforeHold!));
+      _speedBeforeHold = null;
+    }
     _seekHint?.cancel();
     if (QuestTheater.enabled) {
       _questDanmaku?.dispose();
@@ -1691,6 +1645,9 @@ class _PlayerItemState extends State<PlayerItem>
                 }
               },
               child: Listener(
+                onPointerDown: (event) => _holdPointer ??= event.pointer,
+                onPointerUp: _releaseSpeedPointer,
+                onPointerCancel: _releaseSpeedPointer,
                 onPointerSignal: (pointerSignal) {
                   if (pointerSignal is PointerScrollEvent) {
                     if (QuestTheater.enabled) {
@@ -1768,25 +1725,18 @@ class _PlayerItemState extends State<PlayerItem>
                                 _lastTapPointerKind = null;
                               },
                         onLongPressStart: (_) {
-                          if (playerController.panel.lockPanel) {
+                          if (playerController.panel.lockPanel ||
+                              _speedBeforeHold != null)
                             return;
-                          }
-                          setState(() {
-                            playerController.panel.showPlaySpeed = true;
-                          });
-                          lastPlayerSpeed =
+                          _speedBeforeHold =
                               playerController.playback.playerSpeed;
-                          setPlaybackSpeed(longPressPlaySpeed);
+                          setState(
+                            () => playerController.panel.showPlaySpeed = true,
+                          );
+                          unawaited(setPlaybackSpeed(longPressPlaySpeed));
                         },
-                        onLongPressEnd: (_) {
-                          if (playerController.panel.lockPanel) {
-                            return;
-                          }
-                          setState(() {
-                            playerController.panel.showPlaySpeed = false;
-                          });
-                          setPlaybackSpeed(lastPlayerSpeed);
-                        },
+                        onLongPressCancel: _finishSpeedHold,
+                        onLongPressEnd: (_) => _finishSpeedHold(),
                         child: Container(
                           color: Colors.transparent,
                           width: double.infinity,

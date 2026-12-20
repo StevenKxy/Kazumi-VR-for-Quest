@@ -1,3 +1,5 @@
+import 'package:kazumi/services/network/quest_window_images.dart';
+import 'package:kazumi/services/platform/quest_theater.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:antlr4/antlr4.dart';
@@ -53,6 +55,24 @@ class _BBCodeWidgetState extends State<BBCodeWidget> {
     }
   }
 
+  Widget _image(String url, {double? size}) {
+    if (QuestTheater.windowEngine) {
+      return Image(
+        image: QuestWindowImage(url),
+        width: size,
+        height: size,
+        errorBuilder: (_, _, _) => const Text('.'),
+      );
+    }
+    return CachedNetworkImage(
+      imageUrl: url,
+      width: size,
+      height: size,
+      placeholder: (_, _) => const SizedBox(width: 1, height: 1),
+      errorWidget: (_, _, _) => const Text('.'),
+    );
+  }
+
   List<dynamic>? _elements;
   final _links = <BBCodeText, TapGestureRecognizer>{};
 
@@ -62,7 +82,11 @@ class _BBCodeWidgetState extends State<BBCodeWidget> {
       return TapGestureRecognizer()
         ..onTap = () {
           if ((!span.masked || _isVisible) && span.link != null) {
-            launchUrl(Uri.parse(span.link!));
+            if (QuestTheater.windowEngine) {
+              QuestTheater.openWindowLink?.call(span.link!);
+            } else {
+              launchUrl(Uri.parse(span.link!));
+            }
           } else if (span.masked) {
             setState(() => _isVisible = !_isVisible);
           }
@@ -133,12 +157,12 @@ class _BBCodeWidgetState extends State<BBCodeWidget> {
                 Color? textColor = (!_isVisible && e.masked)
                     ? Colors.transparent
                     : (e.link != null)
-                        ? Colors.blue
-                        : (e.quoted)
-                            ? Theme.of(context).colorScheme.outline
-                            : (e.color != null)
-                                ? _parseColor(e.color!)
-                                : null;
+                    ? Colors.blue
+                    : (e.quoted)
+                    ? Theme.of(context).colorScheme.outline
+                    : (e.color != null)
+                    ? _parseColor(e.color!)
+                    : null;
                 return TextSpan(
                   text: e.text,
                   mouseCursor: (e.link != null || e.masked)
@@ -156,15 +180,18 @@ class _BBCodeWidgetState extends State<BBCodeWidget> {
                     decorationColor: textColor,
                     fontSize: e.size.toDouble(),
                     color: textColor,
-                    backgroundColor:
-                        (!_isVisible && e.masked) ? Color(0xFF555555) : null,
+                    backgroundColor: (!_isVisible && e.masked)
+                        ? Color(0xFF555555)
+                        : null,
                     fontFeatures: [FontFeature.tabularFigures()],
                   ),
                 );
               } else if (e is BBCodeImg) {
                 final currentIndex = imageIndex++;
-                final heroTag =
-                    ImageViewer.heroTagFor(e.imageUrl, currentIndex);
+                final heroTag = ImageViewer.heroTagFor(
+                  e.imageUrl,
+                  currentIndex,
+                );
                 return WidgetSpan(
                   child: GestureDetector(
                     onTap: () => ImageViewer.show(
@@ -173,65 +200,31 @@ class _BBCodeWidgetState extends State<BBCodeWidget> {
                       initialIndex: currentIndex,
                       heroTag: heroTag,
                     ),
-                    child: Hero(
-                      tag: heroTag,
-                      child: CachedNetworkImage(
-                        imageUrl: e.imageUrl,
-                        placeholder: (context, url) =>
-                            const SizedBox(width: 1, height: 1),
-                        errorWidget: (context, error, stackTrace) {
-                          return const Text('.');
-                        },
-                      ),
-                    ),
+                    child: Hero(tag: heroTag, child: _image(e.imageUrl)),
                   ),
                 );
               } else if (e is BBCodeBgm) {
                 String url;
                 if (e.id == 11 || e.id == 23) {
                   url = 'https://bangumi.tv/img/smiles/bgm/${e.id}.gif';
-                }
-                if (e.id < 24) {
+                } else if (e.id < 24) {
                   url = 'https://bangumi.tv/img/smiles/bgm/${e.id}.png';
-                }
-                if (e.id < 33) {
+                } else if (e.id < 33) {
                   url = 'https://bangumi.tv/img/smiles/tv/0${e.id - 23}.gif';
+                } else {
+                  url = 'https://bangumi.tv/img/smiles/tv/${e.id - 23}.gif';
                 }
-                url = 'https://bangumi.tv/img/smiles/tv/${e.id - 23}.gif';
-                return WidgetSpan(
-                  child: CachedNetworkImage(
-                    imageUrl: url,
-                    placeholder: (context, url) =>
-                        const SizedBox(width: 1, height: 1),
-                    errorWidget: (context, error, stackTrace) {
-                      return const Text('.');
-                    },
-                  ),
-                );
+                return WidgetSpan(child: _image(url));
               } else if (e is BBCodeMusume) {
                 return WidgetSpan(
-                  child: CachedNetworkImage(
-                    imageUrl:
-                        'https://lain.bgm.tv/img/smiles/musume/musume_${e.id}.gif',
-                    placeholder: (context, url) =>
-                        const SizedBox(width: 1, height: 1),
-                    errorWidget: (context, error, stackTrace) {
-                      return const Text('.');
-                    },
-                    width: 50,
-                    height: 50,
+                  child: _image(
+                    'https://lain.bgm.tv/img/smiles/musume/musume_${e.id}.gif',
+                    size: 50,
                   ),
                 );
               } else if (e is BBCodeSticker) {
                 return WidgetSpan(
-                  child: CachedNetworkImage(
-                    imageUrl: 'https://bangumi.tv/img/smiles/${e.id}.gif',
-                    placeholder: (context, url) =>
-                        const SizedBox(width: 1, height: 1),
-                    errorWidget: (context, error, stackTrace) {
-                      return const Text('.');
-                    },
-                  ),
+                  child: _image('https://bangumi.tv/img/smiles/${e.id}.gif'),
                 );
               } else {
                 return WidgetSpan(

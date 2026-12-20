@@ -1,17 +1,60 @@
 import 'dart:ui';
-
+import 'package:kazumi/pages/player/episode_comments_sheet.dart';
 import 'package:flutter/material.dart';
-import 'package:kazumi/bean/widget/empty_state_widget.dart';
-import 'package:skeletonizer/skeletonizer.dart';
-
 import 'package:kazumi/bean/card/user_comments_card.dart';
 import 'package:kazumi/bean/dialog/material_bottom_sheet.dart';
 import 'package:kazumi/bean/widget/connected_tabs.dart';
+import 'package:kazumi/bean/widget/empty_state_widget.dart';
 import 'package:kazumi/bean/widget/error_widget.dart';
 import 'package:kazumi/modules/character/character_full_item.dart';
+import 'package:kazumi/modules/characters/character_item.dart';
 import 'package:kazumi/modules/comments/comment_item.dart';
 import 'package:kazumi/pages/info/character_info_view.dart';
+import 'package:kazumi/pages/video/player_content_tabs.dart';
+import 'package:kazumi/pages/video/quest_side_panel.dart';
 import 'package:kazumi/request/apis/bangumi_api.dart';
+import 'package:skeletonizer/skeletonizer.dart';
+
+WindowBinding characterBinding(CharacterItem item) => WindowBinding(
+  QuestPanelKind.character,
+  () => {
+    'id': item.id,
+    'name': item.name,
+    'relation': item.relation,
+    'actors': item.actorList
+        .map((a) => a.name.trim())
+        .where((s) => s.isNotEmpty)
+        .toSet()
+        .toList(),
+  },
+  (cmd) async {
+    if (cmd['op'] == 'profile') {
+      final c = await BangumiApi.getCharacterByCharacterID(item.id);
+      return {
+        'id': c.id,
+        'name': c.name,
+        'name_cn': c.nameCn,
+        'summary': c.summary,
+        'images': {'large': c.image},
+        'infobox': [
+          for (final field in c.infobox)
+            {'key': field.key, 'value': field.value},
+        ],
+        'info': c.unstructuredInfo,
+      };
+    }
+    final response = await BangumiApi.getCharacterCommentsByCharacterID(
+      item.id,
+    );
+    return [
+      for (final c in response.commentList)
+        {
+          ...c.comment.toJson(),
+          'replies': c.replies.map((r) => r.toJson()).toList(),
+        },
+    ];
+  },
+);
 
 class CharacterPage extends StatefulWidget {
   const CharacterPage({
@@ -20,8 +63,25 @@ class CharacterPage extends StatefulWidget {
     required this.characterName,
     required this.characterRelation,
     this.actorNames = const [],
+    this.onClose,
+    this.request,
   });
 
+  factory CharacterPage.fromItem(CharacterItem item, {VoidCallback? onClose}) =>
+      CharacterPage(
+        characterID: item.id,
+        characterName: item.name,
+        characterRelation: item.relation,
+        actorNames: item.actorList
+            .map((a) => a.name.trim())
+            .where((s) => s.isNotEmpty)
+            .toSet()
+            .toList(),
+        onClose: onClose,
+      );
+
+  final Future<dynamic> Function(WindowData)? request;
+  final VoidCallback? onClose;
   final int characterID;
   final String characterName;
   final String characterRelation;
@@ -41,8 +101,9 @@ class _CharacterPageState extends State<CharacterPage> {
     setState(() {
       _character = null;
     });
-    final character =
-        await BangumiApi.getCharacterByCharacterID(widget.characterID);
+    final character = widget.request != null
+        ? CharacterFullItem.fromJson(await widget.request!({'op': 'profile'}))
+        : await BangumiApi.getCharacterByCharacterID(widget.characterID);
     if (mounted) {
       setState(() {
         _character = character;
@@ -56,11 +117,12 @@ class _CharacterPageState extends State<CharacterPage> {
       _commentsError = false;
     });
     try {
-      final response = await BangumiApi.getCharacterCommentsByCharacterID(
-          widget.characterID);
+      final comments = (await BangumiApi.getCharacterCommentsByCharacterID(
+        widget.characterID,
+      )).commentList;
       if (!mounted) return;
       setState(() {
-        _comments = response.commentList;
+        _comments = comments;
         _loadingComments = false;
       });
     } catch (_) {
@@ -78,12 +140,31 @@ class _CharacterPageState extends State<CharacterPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _loadCharacter();
-      _loadComments();
+      if (widget.request == null) _loadComments();
     });
   }
 
   @override
   Widget build(BuildContext context) {
+    final request = widget.request;
+    if (request != null) {
+      return QuestDiscussionPanel(
+        labels: const ['资料', '吐槽'],
+        onClose: widget.onClose!,
+        content: _characterInfoBody,
+        discussion: EpisodeCommentsSheet.character(
+          characterId: widget.characterID,
+          loadComments: () async {
+            // Both APIs return the same user/content/createdAt/replies schema.
+            final rows = await request({'op': 'comments'}) as List;
+            return rows
+                .cast<WindowData>()
+                .map(EpisodeCommentItem.fromJson)
+                .toList();
+          },
+        ),
+      );
+    }
     final name = widget.characterName.trim();
     return DefaultTabController(
       length: 2,
@@ -93,7 +174,7 @@ class _CharacterPageState extends State<CharacterPage> {
           children: [
             MaterialBottomSheetHeader(
               title: name.isEmpty ? '人物' : name,
-              onClose: () => Navigator.of(context).pop(),
+              onClose: widget.onClose ?? () => Navigator.of(context).pop(),
             ),
             const ConnectedTabs(
               padding: materialBottomSheetTabsPadding,
@@ -124,14 +205,15 @@ class _CharacterPageState extends State<CharacterPage> {
       return const SingleChildScrollView(
         padding: materialBottomSheetContentPadding,
         child: Skeletonizer.zone(
-            child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Bone(height: 300, width: double.infinity, uniRadius: 28),
-            SizedBox(height: 24),
-            Bone.multiText(lines: 5),
-          ],
-        )),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Bone(height: 300, width: double.infinity, uniRadius: 28),
+              SizedBox(height: 24),
+              Bone.multiText(lines: 5),
+            ],
+          ),
+        ),
       );
     }
     return CharacterInfoView(
@@ -144,12 +226,11 @@ class _CharacterPageState extends State<CharacterPage> {
 
   Widget get _characterCommentsBody {
     return CustomScrollView(
+      primary: false,
+      key: PageStorageKey(widget.characterID),
       scrollBehavior: const ScrollBehavior().copyWith(
         scrollbars: false,
-        dragDevices: {
-          PointerDeviceKind.mouse,
-          PointerDeviceKind.touch,
-        },
+        dragDevices: {PointerDeviceKind.mouse, PointerDeviceKind.touch},
       ),
       slivers: [
         SliverPadding(
@@ -185,23 +266,9 @@ class _CharacterPageState extends State<CharacterPage> {
         ),
       );
     }
-    return SliverList(
-      delegate: SliverChildBuilderDelegate(
-        (context, index) {
-          // Keep loaded images alive to prevent scroll jumps.
-          return KeepAlive(
-            keepAlive: true,
-            child: IndexedSemantics(
-              index: index,
-              child: UserCommentsCard.character(_comments[index]),
-            ),
-          );
-        },
-        childCount: _comments.length,
-        addAutomaticKeepAlives: false,
-        addRepaintBoundaries: false,
-        addSemanticIndexes: false,
-      ),
+    return SliverList.builder(
+      itemCount: _comments.length,
+      itemBuilder: (_, index) => UserCommentsCard.character(_comments[index]),
     );
   }
 }

@@ -1,17 +1,16 @@
+import 'package:kazumi/pages/info/info_window.dart';
+import 'package:kazumi/pages/info/character_page.dart';
 import 'dart:async';
-import 'package:kazumi/services/platform/quest_theater.dart';
-
 import 'package:canvas_danmaku/models/danmaku_content_item.dart';
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/material.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
-import 'package:screen_brightness_platform_interface/screen_brightness_platform_interface.dart';
-
 import 'package:kazumi/bean/dialog/adaptive_bottom_sheet.dart';
 import 'package:kazumi/bean/widget/loading_indicator.dart';
 import 'package:kazumi/bean/widget/media_error_widget.dart';
+import 'package:kazumi/modules/bangumi/episode_item.dart';
 import 'package:kazumi/modules/download/download_module.dart';
 import 'package:kazumi/navigation.dart';
-import 'package:kazumi/pages/info/info_page.dart';
 import 'package:kazumi/pages/download/download_controller.dart';
 import 'package:kazumi/pages/download/download_episode_sheet.dart';
 import 'package:kazumi/pages/history/history_controller.dart';
@@ -22,14 +21,17 @@ import 'package:kazumi/pages/video/episode_selection_panel.dart';
 import 'package:kazumi/pages/video/player_content_tabs.dart';
 import 'package:kazumi/pages/video/quest_side_panel.dart';
 import 'package:kazumi/pages/video/video_controller.dart';
-import 'package:kazumi/pages/video/video_playback_args.dart';
 import 'package:kazumi/pages/video/video_page_layout.dart';
+import 'package:kazumi/pages/video/video_playback_args.dart';
 import 'package:kazumi/pages/video/video_side_panel.dart';
 import 'package:kazumi/pages/video/video_system_bars.dart';
+import 'package:kazumi/request/apis/bangumi_api.dart';
+import 'package:kazumi/services/platform/quest_theater.dart';
 import 'package:kazumi/services/player/timed_shutdown_service.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/utils/device.dart';
 import 'package:kazumi/utils/episode_url.dart';
+import 'package:screen_brightness_platform_interface/screen_brightness_platform_interface.dart';
 
 class VideoPage extends StatefulWidget {
   const VideoPage({
@@ -272,17 +274,14 @@ class _VideoPageState extends State<VideoPage>
       _sidePanelKey.currentState?.toggle();
       return;
     }
-    _questPanels.currentState?.open(QuestPanelKind.episodes, (close) {
-      tabController.index = 0;
-      _revealCurrentEpisode();
-      return Observer(builder: (_) => _buildTabBody(onClose: close));
-    });
+    _questPanels.currentState?.open(_episodeBinding());
   }
 
   void _showInfo() {
     _questPanels.currentState?.open(
-      QuestPanelKind.info,
-      (close) => InfoPage.playback(videoPageController.bangumiItem, close),
+      infoWindowBinding(context, videoPageController.bangumiItem, (item) {
+        _questPanels.currentState?.open(characterBinding(item));
+      }),
     );
   }
 
@@ -492,31 +491,116 @@ class _VideoPageState extends State<VideoPage>
     );
   }
 
-  Widget get episodePanel => Observer(
-    builder: (context) {
-      final downloads = <String, DownloadEpisode>{};
-      if (!videoPageController.isOfflineMode) {
-        for (final record in downloadController.records) {
-          if (record.bangumiId != videoPageController.bangumiItem.id ||
-              record.pluginName != videoPageController.currentPlugin.name) {
-            continue;
-          }
-          for (final episode in record.episodes.values) {
-            if (episode.episodePageUrl.isNotEmpty) {
-              downloads[episodeUrlKey(episode.episodePageUrl)] = episode;
-            } else if (episode.road >= 0 &&
-                episode.road < videoPageController.roadList.length) {
-              // Older records have no URL; only match within their own road.
-              final urls = videoPageController.roadList[episode.road].data;
-              if (episode.episodeNumber > 0 &&
-                  episode.episodeNumber <= urls.length) {
-                downloads[episodeUrlKey(urls[episode.episodeNumber - 1])] =
-                    episode;
-              }
+  WindowBinding _episodeBinding() {
+    final controller = videoPageController;
+    CancelToken? request;
+    WindowData info(EpisodeInfo e) => {
+      'id': e.id,
+      'sort': e.episode,
+      'type': e.type,
+      'name': e.name,
+      'name_cn': e.nameCn,
+    };
+    return WindowBinding(QuestPanelKind.episodes,
+      () {
+        final selection = controller.selectedEpisode;
+        final playing = controller.playbackEpisode;
+        return {
+          'title': controller.title,
+          'offline': controller.isOfflineMode,
+          'disabled': disableAnimations,
+          'road': selection.road,
+          'episode': selection.episode,
+          'comments': controller.commentsEpisode,
+          'playing': [playing.road, playing.episode],
+          'roads': [
+            for (final r in controller.roadList) [r.name, r.data, r.identifier],
+          ],
+          'downloads': _downloads().map(
+            (key, d) => MapEntry(key, [d.status, d.progressPercent]),
+          ),
+        };
+      },
+      (cmd) async {
+        if (!mounted || _isExiting) return null;
+        switch (cmd['op']) {
+          case 'episodes':
+            return (await BangumiApi.getBangumiEpisodesByID(
+              controller.bangumiItem.id,
+            )).map(info).toList();
+          case 'comments':
+            request?.cancel();
+            final token = request = CancelToken();
+            final result = await fetchEpisodeComments(
+              controller.bangumiItem.id,
+              cmd['episode'],
+              isCurrent: () => mounted && !_isExiting && !token.isCancelled,
+              cancelToken: token,
+            );
+            if (result == null) return null;
+            return [
+              info(result.$1),
+              [
+                for (final item in result.$2)
+                  {
+                    ...item.comment.toJson(),
+                    'replies': item.replies.map((r) => r.toJson()).toList(),
+                  },
+              ],
+            ];
+          case 'select':
+          case 'download':
+            final road = cmd['road'] as int;
+            if (road < 0 || road >= controller.roadList.length) return null;
+            final urls = controller.roadList[road].data;
+            final numbers = (cmd['numbers'] as List).cast<int>();
+            if (numbers.isEmpty || numbers.any((n) => n < 1 || n > urls.length))
+              return null;
+            if (cmd['op'] == 'download') {
+              if (!controller.isOfflineMode)
+                enqueueEpisodes(controller, downloadController, road, numbers);
+            } else if (controller.selectedEpisode !=
+                VideoEpisodeSelection(episode: numbers.first, road: road)) {
+              await changeEpisode(numbers.first, currentRoad: road);
+            }
+        }
+        return null;
+      },
+      cancel: () => request?.cancel(),
+    );
+  }
+
+  Map<String, DownloadEpisode> _downloads() {
+    final downloads = <String, DownloadEpisode>{};
+    if (!videoPageController.isOfflineMode) {
+      for (final record in downloadController.records) {
+        if (record.bangumiId != videoPageController.bangumiItem.id ||
+            record.pluginName != videoPageController.currentPlugin.name) {
+          continue;
+        }
+        for (final episode in record.episodes.values) {
+          if (episode.episodePageUrl.isNotEmpty) {
+            downloads[episodeUrlKey(episode.episodePageUrl)] = episode;
+          } else if (episode.road >= 0 &&
+              episode.road < videoPageController.roadList.length) {
+            // Older records have no URL; only match within their own road.
+            final urls = videoPageController.roadList[episode.road].data;
+            if (episode.episodeNumber > 0 &&
+                episode.episodeNumber <= urls.length) {
+              downloads[episodeUrlKey(urls[episode.episodeNumber - 1])] =
+                  episode;
             }
           }
         }
       }
+    }
+
+    return downloads;
+  }
+
+  Widget get episodePanel => Observer(
+    builder: (context) {
+      final downloads = _downloads();
       return EpisodeSelectionPanel(
         key: _episodePanelKey,
         title: videoPageController.title,

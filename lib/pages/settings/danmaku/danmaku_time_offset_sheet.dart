@@ -1,3 +1,4 @@
+import 'package:kazumi/pages/settings/danmaku/danmaku_window.dart';
 import 'package:flutter/material.dart';
 import 'package:kazumi/bean/widget/number_edit_button.dart';
 
@@ -33,11 +34,13 @@ String _formatDanmakuOffsetDuration(double value) {
 
 class DanmakuTimeOffsetSheet extends StatefulWidget {
   const DanmakuTimeOffsetSheet({
-    super.key,
+    super.key, this.prefs = const DanmakuPreferences(),
     this.onTimelineOffsetChanged,
   });
 
   final VoidCallback? onTimelineOffsetChanged;
+
+  final DanmakuPreferences prefs;
 
   @override
   State<DanmakuTimeOffsetSheet> createState() => _DanmakuTimeOffsetSheetState();
@@ -50,10 +53,10 @@ class _DanmakuTimeOffsetSheetState extends State<DanmakuTimeOffsetSheet> {
   void initState() {
     super.initState();
     final storedOffset =
-        GStorage.getSetting<double>(SettingsKeys.danmakuTimeOffset);
+        widget.prefs.getSetting<double>(SettingsKeys.danmakuTimeOffset);
     _offset = normalizeDanmakuTimeOffset(storedOffset);
     if (_offset != storedOffset) {
-      GStorage.putSetting<double>(SettingsKeys.danmakuTimeOffset, _offset);
+      widget.prefs.putSetting<double>(SettingsKeys.danmakuTimeOffset, _offset);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
           widget.onTimelineOffsetChanged?.call();
@@ -70,7 +73,7 @@ class _DanmakuTimeOffsetSheetState extends State<DanmakuTimeOffsetSheet> {
     setState(() {
       _offset = offset;
     });
-    GStorage.putSetting<double>(SettingsKeys.danmakuTimeOffset, offset);
+    widget.prefs.putSetting<double>(SettingsKeys.danmakuTimeOffset, offset);
     widget.onTimelineOffsetChanged?.call();
   }
 

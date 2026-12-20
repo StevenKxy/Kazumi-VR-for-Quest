@@ -6,11 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Bitmap
-import android.os.SystemClock
-import android.view.MotionEvent
 import android.view.View
-import java.nio.ByteBuffer
 import kotlin.math.min
 
 internal class CinemaRowView(context: Context) : View(context) {
@@ -74,78 +70,6 @@ class CinemaSignView(context: Context, private val lightSwitch: Boolean = false)
         paint.textAlign = Paint.Align.CENTER
         canvas.drawText(label, width * .5f, height * .5f -
             (paint.ascent() + paint.descent()) / 2, paint)
-    }
-}
-
-class QuestSideView(
-    context: Context,
-    private val pointer: (Int, Float, Float, Long) -> Unit,
-) : View(context) {
-    private val bitmaps = Array(2) { Bitmap.createBitmap(720, 960, Bitmap.Config.ARGB_8888) }
-    private var front = 0
-    private var pending = false
-    private var ready = false
-    private val bounds = android.graphics.Rect()
-    private val filter = Paint(Paint.FILTER_BITMAP_FLAG)
-    private var start = 0L
-    private var last = 0L
-    private var received = 0
-    private var drawn = 0
-
-    fun update(bytes: ByteBuffer) {
-        val back = bitmaps[1 - front]
-        if (bytes.remaining() != back.byteCount) return
-        // Keep the last displayed bitmap stable while RenderThread consumes it.
-        back.copyPixelsFromBuffer(bytes)
-        val now = SystemClock.uptimeMillis()
-        if (now - last > 250L || start == 0L) {
-            start = now
-            received = 0
-            drawn = 0
-        }
-        last = now
-        received++
-        if (!pending) {
-            pending = true
-            invalidate()
-        }
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        if (pending) {
-            front = 1 - front
-            pending = false
-            ready = true
-            drawn++
-            val elapsed = SystemClock.uptimeMillis() - start
-            if (elapsed >= 1000L) {
-                android.util.Log.i("KazumiVR", "Side ${hashCode()} received=$received drawn=$drawn in ${elapsed}ms displayHz=${display?.refreshRate}")
-                start = 0L
-            }
-        }
-        if (!ready) return
-        val current = bitmaps[front]
-        bounds.set(0, 0, width, height)
-        canvas.drawBitmap(current, null, bounds, filter)
-    }
-
-    private var touching = false
-
-    fun cancelTouch() {
-        if (touching) pointer(MotionEvent.ACTION_CANCEL, 0f, 0f, SystemClock.uptimeMillis())
-        touching = false
-    }
-
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (width <= 0 || height <= 0) return false
-        if (TheaterActivity.current?.inputBlocked == true) return true
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) touching = true
-        if (!touching) return true
-        pointer(event.actionMasked, event.x / width, event.y / height, event.eventTime)
-        if (event.actionMasked != MotionEvent.ACTION_MOVE && event.actionMasked != MotionEvent.ACTION_DOWN) {
-            touching = false
-        }
-        return true
     }
 }
 

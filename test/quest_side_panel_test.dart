@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,51 +15,40 @@ import 'package:kazumi/pages/video/quest_side_panel.dart';
 import 'package:kazumi/pages/video/quest_window.dart';
 
 void main() {
-  testWidgets(
-    'side window text fields retain their Flutter view and accept input',
-    (tester) async {
-      const channel = MethodChannel('com.kazumi.vr/side');
-      final messenger = tester.binding.defaultBinaryMessenger;
-      int? id;
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        if (call.method == 'open') id = call.arguments as int;
-        return null;
-      });
-      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-      final controller = TextEditingController();
-      addTearDown(controller.dispose);
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Stack(
-            children: [
-              QuestSidePanel(
-                onClose: () {},
-                builder: (_) =>
-                    Center(child: TextField(controller: controller)),
-              ),
-            ],
+  const side = MethodChannel('com.kazumi.vr/side');
+  Future<void> send(WidgetTester tester, String method, dynamic args) async {
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      side.name,
+      side.codec.encodeMethodCall(MethodCall(method, args)),
+      (reply) => side.codec.decodeEnvelope(reply!),
+    );
+    await tester.pump();
+  }
+
+  testWidgets('side engine fields accept touch and keyboard input', (
+    tester,
+  ) async {
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: QuestWindow(
+          aspectRatio: .75,
+          child: Material(
+            child: Center(child: TextField(controller: controller)),
           ),
         ),
-      );
-      final field = tester.element(find.byType(TextField));
-      expect(View.maybeOf(field), same(tester.view));
-      for (final action in [0, 1]) {
-        await messenger.handlePlatformMessage(
-          channel.name,
-          channel.codec.encodeMethodCall(
-            MethodCall('pointer', [id, action, .5, .5, 1000 + action * 50]),
-          ),
-          (data) => channel.codec.decodeEnvelope(data!),
-        );
-        await tester.pump();
-      }
-      expect(tester.testTextInput.isVisible, isTrue);
-      tester.testTextInput.enterText('测试弹幕源');
-      await tester.pump();
-      expect(controller.text, '测试弹幕源');
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
+      ),
+    );
+    final field = tester.element(find.byType(TextField));
+    expect(View.maybeOf(field), same(tester.view));
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    expect(tester.testTextInput.isVisible, isTrue);
+    tester.testTextInput.enterText('测试弹幕源');
+    await tester.pump();
+    expect(controller.text, '测试弹幕源');
+  });
 
   testWidgets(
     'cinema screen can use square corners and restore rounded corners',
@@ -95,25 +86,15 @@ void main() {
   );
 
   testWidgets('dialogs stay in the originating XR window', (tester) async {
-    const channel = MethodChannel('com.kazumi.vr/side');
-    final messenger = tester.binding.defaultBinaryMessenger;
-    int? id;
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'open') id = call.arguments as int;
-      return null;
-    });
-    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    QuestTheater.windowEngine = true;
+    addTearDown(() => QuestTheater.windowEngine = false);
     final root = GlobalKey<NavigatorState>();
     await tester.pumpWidget(
       MaterialApp(
         navigatorKey: root,
-        home: Stack(
-          children: [
-            QuestSidePanel(
-              builder: (_) => const Text('本集评论'),
-              onClose: () => fail('B should dismiss the nested dialog first'),
-            ),
-          ],
+        home: Navigator(
+          onGenerateRoute: (_) =>
+              MaterialPageRoute(builder: (_) => const Text('本集评论')),
         ),
       ),
     );
@@ -127,11 +108,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(local.canPop(), isTrue);
     expect(root.currentState!.canPop(), isFalse);
-    await messenger.handlePlatformMessage(
-      channel.name,
-      channel.codec.encodeMethodCall(MethodCall('back', id)),
-      (data) => channel.codec.decodeEnvelope(data!),
-    );
+    await local.maybePop();
     await tester.pumpAndSettle();
     await result;
     expect(local.canPop(), isFalse);
@@ -144,8 +121,15 @@ void main() {
   ) async {
     final calls = <MethodCall>[];
     final messenger = tester.binding.defaultBinaryMessenger;
-    const side = MethodChannel('com.kazumi.vr/side');
-    messenger.setMockMethodCallHandler(side, (_) async => null);
+    late int id;
+    messenger.setMockMethodCallHandler(side, (call) async {
+      if (call.method == 'openDirect') {
+        id = call.arguments['id'];
+        expect(jsonDecode(call.arguments['state'])['initial'], [2.1, 12, 90]);
+        return true;
+      }
+      return null;
+    });
     messenger.setMockMethodCallHandler(QuestTheater.channel, (call) async {
       calls.add(call);
       if (call.method == 'beginCenterPreview') return [2.1, 12.0, 90.0];
@@ -167,48 +151,19 @@ void main() {
       await tester.tap(find.text('回正'));
       await tester.pumpAndSettle();
       expect(find.text('荧幕预览'), findsOneWidget);
-      final sliders = tester.widgetList<Slider>(find.byType(Slider)).toList();
-      expect(sliders.map((s) => s.value), [2.1, 12, 90]);
-      sliders[0].onChanged!(1.5);
-      sliders[1].onChanged!(-30);
-      sliders[2].onChanged!(360);
-      await tester.pump();
+      await send(tester, 'action', [
+        id,
+        jsonEncode({
+          'op': 'preview',
+          'values': [2.17, -30.0, 360.0],
+        }),
+      ]);
       expect(calls.last.method, 'previewCenter');
-      expect(calls.last.arguments, [1.5, -30, 360]);
-      // The editor is inside the offscreen Navigator of the Quest panel.
-      tester
-          .widget<TextButton>(
-            find.ancestor(
-              of: find.text('1.50 米'),
-              matching: find.bySubtype<TextButton>(),
-            ),
-          )
-          .onPressed!();
-      await tester.pumpAndSettle();
-      expect(
-        find.descendant(
-          of: find.byType(QuestSidePanel),
-          matching: find.byType(AlertDialog),
-        ),
-        findsOneWidget,
-      );
-      for (final digit in ['2', '.', '1', '7', '确定']) {
-        tester
-            .widget<FilledButton>(
-              find.ancestor(
-                of: find.text(digit),
-                matching: find.bySubtype<FilledButton>(),
-              ),
-            )
-            .onPressed!();
-        await tester.pumpAndSettle();
-      }
       expect(calls.last.arguments, [2.17, -30, 360]);
-      final button = find.widgetWithText(
-        save ? FilledButton : TextButton,
-        save ? '保存' : '取消',
-      );
-      tester.widget<ButtonStyleButton>(button).onPressed!();
+      await send(tester, 'action', [
+        id,
+        jsonEncode({'op': save ? 'save' : 'close'}),
+      ]);
       await tester.pumpAndSettle();
       expect(calls.last.method, 'finishCenterPreview');
       expect(calls.last.arguments, save);
@@ -216,59 +171,24 @@ void main() {
     }
   });
 
-  testWidgets('side panel slider drag retains the primary pointer button', (
-    tester,
-  ) async {
-    const channel = MethodChannel('com.kazumi.vr/side');
-    final messenger = tester.binding.defaultBinaryMessenger;
-    int? id;
-    var value = 0.0;
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'open') id = call.arguments as int;
-      return null;
-    });
-    Future<void> send(String method, dynamic args) async {
-      await messenger.handlePlatformMessage(
-        channel.name,
-        channel.codec.encodeMethodCall(MethodCall(method, args)),
-        (data) => channel.codec.decodeEnvelope(data!),
-      );
-      await tester.pump();
-    }
-
+  testWidgets('local panel slider handles a trigger drag', (tester) async {
+    double value = 0;
     await tester.pumpWidget(
       MaterialApp(
         home: QuestWindow(
-          aspectRatio: 2.4,
-          child: Stack(
-            children: [
-              QuestSidePanel(
-                onClose: () {},
-                builder: (_) => Material(
-                  child: Center(
-                    child: Slider(
-                      value: value,
-                      min: 0,
-                      max: 40,
-                      divisions: 40,
-                      onChanged: (next) => value = next,
-                    ),
-                  ),
-                ),
-              ),
-            ],
+          aspectRatio: .75,
+          child: Material(
+            child: Center(
+              child: Slider(value: value, onChanged: (v) => value = v),
+            ),
           ),
         ),
       ),
     );
-    await send('pointer', [id, 0, .5, .5, 800]);
-    await send('pointer', [id, 1, .5, .5, 860]);
-    expect(value, 20);
-    await send('pointer', [id, 0, .05, .5, 1000]);
-    await send('pointer', [id, 2, .8, .5, 1040]);
-    await send('pointer', [id, 1, .8, .5, 1080]);
-    expect(value, greaterThan(25));
-    await tester.pumpWidget(const SizedBox.shrink());
+    final rect = tester.getRect(find.byType(Slider));
+    await tester.dragFrom(rect.center, Offset(rect.width * .32, 0));
+    await tester.pumpAndSettle();
+    expect(value, greaterThan(.7));
   });
 
   testWidgets('recenter waits two seconds and respects cancel', (tester) async {
@@ -377,202 +297,126 @@ void main() {
     expect(relation('0000-00-00').year, isNull);
   });
 
-  testWidgets(
-    'stick drags scroll the resized side page and cancellation prevents clicks',
-    (tester) async {
-      const channel = MethodChannel('com.kazumi.vr/side');
-      final messenger = tester.binding.defaultBinaryMessenger;
-      int? id;
-      var taps = 0;
-      final scroll = ScrollController();
-      addTearDown(scroll.dispose);
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        if (call.method == 'open') id = call.arguments as int;
-        return null;
-      });
-      Future<void> send(String method, dynamic args) async {
-        await messenger.handlePlatformMessage(
-          channel.name,
-          channel.codec.encodeMethodCall(MethodCall(method, args)),
-          (data) => channel.codec.decodeEnvelope(data!),
-        );
-        await tester.pump();
-      }
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Stack(
-            children: [
-              QuestSidePanel(
-                onClose: () {},
-                builder: (context) => ListView.builder(
-                  controller: scroll,
-                  itemExtent: 64,
-                  itemCount: 100,
-                  itemBuilder: (_, index) => TextButton(
-                    onPressed: () => taps++,
-                    child: Text('第$index集'),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-      final initialSize = tester.getSize(find.byType(ListView));
-      expect(initialSize.width, closeTo(360 / .875, .01));
-      expect(initialSize.height, closeTo(480 / .875, .01));
-      await send('layout', [id, 1.25]);
-      await send('pointer', [id, 0, .5, .6, 1000]);
-      await send('pointer', [id, 3, .5, .6, 1010]);
-      await send('pointer', [id, 1, .5, .6, 1020]);
-      expect(taps, 0);
-      await send('pointer', [id, 0, .5, .6, 1100]);
-      await send('pointer', [id, 2, .5, .51, 1140]);
-      await send('pointer', [id, 2, .5, .36, 1210]);
-      await send('pointer', [id, 1, .5, .36, 1270]);
-      expect(scroll.offset, greaterThan(0));
-      expect(taps, 0);
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
-
-  testWidgets('side panel handles taps and back independently of playback', (
+  testWidgets('opening the first panel never intercepts main screen taps', (
     tester,
   ) async {
-    const channel = MethodChannel('com.kazumi.vr/side');
-    final messenger = tester.binding.defaultBinaryMessenger;
-    int? id;
-    var closed = false;
-    var mainTaps = 0;
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'open') id = call.arguments as int;
-      return null;
+    final key = GlobalKey<QuestPanelGroupState>();
+    final opening = Completer<bool>();
+    final methods = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(side, (
+      call,
+    ) async {
+      methods.add(call.method);
+      return call.method == 'openDirect' ? opening.future : null;
     });
-    Future<void> send(String method, dynamic arguments) async {
-      await messenger.handlePlatformMessage(
-        channel.name,
-        channel.codec.encodeMethodCall(MethodCall(method, arguments)),
-        (data) => channel.codec.decodeEnvelope(data!),
-      );
-      await tester.pump();
-    }
-
+    int clicks = 0;
     await tester.pumpWidget(
       MaterialApp(
         home: Stack(
           children: [
-            Positioned.fill(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => mainTaps++,
+            Center(
+              child: TextButton(
+                onPressed: () => clicks++,
+                child: const Text('主屏'),
               ),
             ),
-            QuestSidePanel(
-              onClose: () => closed = true,
-              builder: (context) => Center(
-                child: TextButton(
-                  onPressed: () => Navigator.of(
-                    context,
-                  ).push(MaterialPageRoute(builder: (_) => const Text('线路'))),
-                  child: const Text('选集'),
-                ),
-              ),
-            ),
+            QuestPanelGroup(key: key),
           ],
         ),
       ),
     );
+    key.currentState!.open(WindowBinding.page(QuestPanelKind.episodes));
     await tester.pump();
-    expect(id, isNotNull);
-    await tester.tapAt(const Offset(180, 240));
-    expect(mainTaps, 1);
-    await send('pointer', [id, 0, 0.5, 0.5, 1000]);
-    await send('pointer', [id, 1, 0.5, 0.5, 1100]);
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('线路'), findsOneWidget);
-    expect(mainTaps, 1);
-    await send('back', id);
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(closed, isFalse);
-    expect(find.text('选集'), findsOneWidget);
-    await send('back', id);
-    expect(closed, isTrue);
-    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.tap(find.text('主屏'));
+    await tester.pump();
+    expect(clicks, 1);
+    opening.complete(false);
+    await tester.pumpAndSettle();
+    expect(find.byType(QuestSidePanel), findsNothing);
+    expect(methods, ['openDirect', 'close']);
+    await tester.tap(find.text('主屏'));
+    expect(clicks, 2);
   });
 
-  testWidgets(
-    'distinct windows keep taps and layout, repeated opens reuse a window',
-    (tester) async {
-      const channel = MethodChannel('com.kazumi.vr/side');
-      final messenger = tester.binding.defaultBinaryMessenger;
-      final ids = <int>[];
-      final closed = <int>[];
-      final taps = <int>[];
-      final group = GlobalKey<QuestPanelGroupState>();
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        if (call.method == 'open') ids.add(call.arguments as int);
-        if (call.method == 'close') closed.add(call.arguments as int);
-        return null;
-      });
-      Future<void> send(String method, dynamic args) async {
-        await messenger.handlePlatformMessage(
-          channel.name,
-          channel.codec.encodeMethodCall(MethodCall(method, args)),
-          (data) => channel.codec.decodeEnvelope(data!),
-        );
-        await tester.pump();
-      }
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Stack(children: [QuestPanelGroup(key: group)]),
-        ),
-      );
-      for (var i = 0; i < 3; i++) {
-        group.currentState!.open(
-          QuestPanelKind.values[i],
-          (close) => GestureDetector(
-            key: ValueKey(i),
-            behavior: HitTestBehavior.opaque,
-            onTap: () => taps.add(i),
-            child: const SizedBox.expand(),
+  testWidgets('cancelled drag does not activate a list item', (tester) async {
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    var taps = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: QuestWindow(
+          aspectRatio: .75,
+          child: Material(
+            child: ListView.builder(
+              controller: scroll,
+              itemCount: 80,
+              itemBuilder: (_, i) =>
+                  ListTile(title: Text('item $i'), onTap: () => taps++),
+            ),
           ),
+        ),
+      ),
+    );
+    final center = tester.getCenter(find.byType(ListView));
+    await (await tester.startGesture(center)).cancel();
+    await tester.dragFrom(center, const Offset(0, -160));
+    await tester.pumpAndSettle();
+    expect(taps, 0);
+    expect(scroll.offset, greaterThan(0));
+  });
+
+  testWidgets('distinct windows route actions and ignore stale dismissals', (
+    tester,
+  ) async {
+    final key = GlobalKey<QuestPanelGroupState>();
+    final ids = <int>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(side, (
+      call,
+    ) async {
+      if (call.method == 'openDirect') {
+        ids.add(call.arguments['id']);
+        expect(
+          jsonDecode(call.arguments['state'])['kind'],
+          call.arguments['kind'],
         );
+        return true;
       }
-      await tester.pump();
-      group.currentState!.open(
-        QuestPanelKind.episodes,
-        (close) => fail('duplicate'),
-      );
-      await tester.pump();
-      expect(ids.toSet(), hasLength(3));
-      await send('layout', [ids[1], 1.25]);
-      expect(
-        tester.getSize(find.byKey(const ValueKey(1))).aspectRatio,
-        closeTo(1.25, .001),
-      );
-      expect(
-        tester.getSize(find.byKey(const ValueKey(0))).aspectRatio,
-        closeTo(.75, .001),
-      );
-      for (final id in ids) {
-        await send('pointer', [id, 0, .5, .5, 1000]);
-      }
-      for (final id in ids.reversed) {
-        await send('pointer', [id, 1, .5, .5, 1050]);
-      }
-      expect(taps, [2, 1, 0]);
-      await send('dismiss', ids[1]);
-      await send('back', ids[2]);
-      expect(closed, [ids[1], ids[2]]);
-      await send('pointer', [ids.first, 0, .5, .5, 2000]);
-      await send('pointer', [ids.first, 1, .5, .5, 2050]);
-      expect(taps, [2, 1, 0, 0]);
-      await tester.pumpWidget(const SizedBox.shrink());
-      expect(closed.last, ids.first);
-    },
-  );
+      return null;
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Stack(children: [QuestPanelGroup(key: key)]),
+      ),
+    );
+    final hits = <int>[];
+    void open(int i) => key.currentState!.open(
+      WindowBinding.page(
+        QuestPanelKind.values[i],
+        action: (cmd) async {
+          hits.add(i);
+          return null;
+        },
+      ),
+    );
+    open(0);
+    open(1);
+    open(0);
+    await tester.pumpAndSettle();
+    expect(ids, hasLength(2));
+    for (final id in ids.reversed) {
+      await send(tester, 'action', [
+        id,
+        jsonEncode({'op': 'tap'}),
+      ]);
+    }
+    expect(hits, [1, 0]);
+    await send(tester, 'dismiss', ids.first);
+    open(0);
+    await tester.pumpAndSettle();
+    await send(tester, 'dismiss', ids.first);
+    expect(ids, hasLength(3));
+    expect(find.byType(QuestSidePanel), findsNWidgets(2));
+  });
 
   testWidgets('Quest preloads comments once and releases both tabs on close', (
     tester,

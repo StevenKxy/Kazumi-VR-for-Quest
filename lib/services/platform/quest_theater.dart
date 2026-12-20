@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:kazumi/bean/dialog/dialog_helper.dart';
 import 'package:media_kit/media_kit.dart';
@@ -35,6 +36,8 @@ enum QuestEnvironment {
 class QuestTheater {
   static const channel = MethodChannel('com.kazumi.vr/theater');
   static bool enabled = false;
+  static bool windowEngine = false;
+  static ValueChanged<String>? openWindowLink;
   static Future<void> Function()? onPause;
   static final layout = ValueNotifier<double>(16 / 9);
   static final feather = ValueNotifier<double>(0);
@@ -47,6 +50,7 @@ class QuestTheater {
     feather.value = _featherVisible ? featherWidth.value : 0;
     if (save) unawaited(channel.invokeMethod<void>('featherWidth', tenths));
   }
+
   static final ambient = ValueNotifier(false);
   static final lockVideoAspect = ValueNotifier(false);
 
@@ -78,6 +82,26 @@ class QuestTheater {
   static final environment = ValueNotifier(QuestEnvironment.passthrough);
   static bool _cinemaAcknowledged = false;
 
+  // Dev only. Report boundaries and a movement flag, never coordinates.
+  static final _starts = <int, Offset>{};
+  static void _traceTouch(PointerEvent event) {
+    if (event.kind != PointerDeviceKind.touch) return;
+    final id = event.pointer;
+    if (event is PointerDownEvent) {
+      _starts[id] = event.position;
+      unawaited(channel.invokeMethod<void>('mainTouch', 0));
+    } else if (event is PointerMoveEvent) {
+      final start = _starts[id];
+      if (start != null && (event.position - start).distance > kTouchSlop) {
+        _starts.remove(id);
+      }
+    } else if (event is PointerCancelEvent || event is PointerUpEvent) {
+      final moved = _starts.remove(id) == null;
+      unawaited(channel.invokeMethod<void>('mainTouch',
+          event is PointerCancelEvent ? 3 : (moved ? 2 : 1)));
+    }
+  }
+
   static Future<void> initialize() async {
     if (!Platform.isAndroid) return;
     try {
@@ -104,6 +128,9 @@ class QuestTheater {
         final state = await channel.invokeMapMethod<String, dynamic>(
           'preferences',
         );
+        if (state?['traceTouches'] == true) {
+          GestureBinding.instance.pointerRouter.addGlobalRoute(_traceTouch);
+        }
         setFeatherWidth(((state?['featherWidth'] as int?) ?? 15) / 10);
         lockVideoAspect.value = state?['lockVideoAspect'] == true;
         ambient.value = state?['ambient'] == true;
@@ -312,7 +339,7 @@ class _QuestRecenterDialogState extends State<QuestRecenterDialog> {
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('视线回正'),
-    content: Text('请看向正前方，$_remaining 秒后按已保存的参数回正荧幕。'),
+    content: Text('请看向希望放置荧幕的方向，$_remaining 秒后根据头显朝向回正。'),
     actions: [
       TextButton(
         onPressed: () => KazumiDialog.dismiss(context: context),

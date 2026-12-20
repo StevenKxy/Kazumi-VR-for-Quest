@@ -1,3 +1,4 @@
+import 'package:kazumi/services/network/quest_window_images.dart';
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -51,15 +52,13 @@ class NetworkImgLayer extends StatefulWidget {
     final heroContext = flightDirection == HeroFlightDirection.push
         ? fromHeroContext
         : toHeroContext;
-    final hero =
-        flightDirection == HeroFlightDirection.push ? fromHero : toHero;
+    final hero = flightDirection == HeroFlightDirection.push
+        ? fromHero
+        : toHero;
 
     return InheritedTheme.captureAll(
       heroContext,
-      Material(
-        type: MaterialType.transparency,
-        child: hero.child,
-      ),
+      Material(type: MaterialType.transparency, child: hero.child),
     );
   }
 
@@ -111,8 +110,24 @@ class _NetworkImgLayerState extends State<NetworkImgLayer> {
       return _placeholder(context);
     }
 
-    final (memCacheWidth, memCacheHeight) =
-        _resolveDecodeSize(_cacheSize(context));
+    final (memCacheWidth, memCacheHeight) = _resolveDecodeSize(
+      _cacheSize(context),
+    );
+    if (QuestTheater.windowEngine) {
+      return ClipRRect(
+        borderRadius: widget.borderRadius ?? BorderRadius.zero,
+        child: Image(
+          image: ResizeImage.resizeIfNeeded(memCacheWidth, memCacheHeight, QuestWindowImage(imageUrl)),
+          width: widget.width,
+          height: widget.height,
+          fit: widget.fit,
+          filterQuality: widget.filterQuality,
+          color: widget.color,
+          colorBlendMode: widget.colorBlendMode,
+          errorBuilder: (_, _, _) => _placeholder(context),
+        ),
+      );
+    }
     if (QuestTheater.enabled && widget.type == 'poster') {
       // The enclosing Card clips the cover. Bucket nearby layout sizes to
       // reuse decoded textures after small changes to the screen aspect.
@@ -212,10 +227,9 @@ class _NetworkImgLayerState extends State<NetworkImgLayer> {
       height: height,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: Theme.of(context)
-            .colorScheme
-            .onInverseSurface
-            .withValues(alpha: 0.4),
+        color: Theme.of(
+          context,
+        ).colorScheme.onInverseSurface.withValues(alpha: 0.4),
         borderRadius: _borderRadius,
       ),
       child: type == 'bg'

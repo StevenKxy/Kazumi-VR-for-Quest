@@ -52,6 +52,42 @@
               android:value="false"
               />
         </activity>
+        <activity android:name=".SideActivityA" android:exported="false"
+            android:allowEmbedded="true" android:resizeableActivity="true"
+            android:theme="@style/LaunchTheme" android:hardwareAccelerated="true"
+            android:taskAffinity="${applicationId}.sideA" android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode">
+            <meta-data android:name="io.flutter.embedding.android.NormalTheme" android:resource="@style/NormalTheme" />
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
+        </activity>
+        <activity android:name=".SideActivityB" android:exported="false"
+            android:allowEmbedded="true" android:resizeableActivity="true"
+            android:theme="@style/LaunchTheme" android:hardwareAccelerated="true"
+            android:taskAffinity="${applicationId}.sideB" android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode">
+            <meta-data android:name="io.flutter.embedding.android.NormalTheme" android:resource="@style/NormalTheme" />
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
+        </activity>
+        <activity android:name=".SideActivityC" android:exported="false"
+            android:allowEmbedded="true" android:resizeableActivity="true"
+            android:theme="@style/LaunchTheme" android:hardwareAccelerated="true"
+            android:taskAffinity="${applicationId}.sideC" android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode">
+            <meta-data android:name="io.flutter.embedding.android.NormalTheme" android:resource="@style/NormalTheme" />
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
+        </activity>
+        <activity android:name=".SideActivityD" android:exported="false"
+            android:allowEmbedded="true" android:resizeableActivity="true"
+            android:theme="@style/LaunchTheme" android:hardwareAccelerated="true"
+            android:taskAffinity="${applicationId}.sideD" android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode">
+            <meta-data android:name="io.flutter.embedding.android.NormalTheme" android:resource="@style/NormalTheme" />
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
+        </activity>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

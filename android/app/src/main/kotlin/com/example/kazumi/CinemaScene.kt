@@ -132,8 +132,8 @@ internal class CinemaScene(context: Context, scene: Scene, objects: SceneObjectS
     private val aisle = SceneTexture(Color.valueOf(Color.WHITE))
     private fun material(texture: SceneTexture) = SceneMaterial(texture).apply {
         setUnlit(true)
-        // Depth selects the near surface even when viewed from the back of a thin panel.
-        setSidedness(MaterialSidedness.DOUBLE_SIDED)
+        // Closed solids have outward winding. The enclosing shell faces inward.
+        setSidedness(MaterialSidedness.FRONT_SIDED)
         setDepthWrite(DepthWrite.ENABLE)
     }
     private val roomMaterial = material(surfaces)
@@ -161,8 +161,8 @@ internal class CinemaScene(context: Context, scene: Scene, objects: SceneObjectS
         val room = CinemaGeometry()
         val lights = CinemaGeometry()
         CinemaHall.build(room, lights)
-        fun attach(geometry: CinemaGeometry, material: SceneMaterial): Entity {
-            val mesh = geometry.mesh(material)
+        fun attach(data: CinemaGeometry.Buffers, material: SceneMaterial): Entity {
+            val mesh = data.mesh(material)
             meshes.add(mesh)
             val entity = Entity.create(Transform(), Visible(false))
             entities.add(entity)
@@ -170,15 +170,18 @@ internal class CinemaScene(context: Context, scene: Scene, objects: SceneObjectS
             objects.addSceneObject(entity, CompletableFuture.completedFuture(obj))
             return entity
         }
-        attach(room, roomMaterial)
-        attach(lights, lightMaterial)
-        for (bank in CinemaLayout.banks) attach(CinemaHall.seating(bank), roomMaterial)
+        attach(room.buffers(), roomMaterial)
+        attach(lights.buffers(), lightMaterial)
+        for (bank in CinemaLayout.banks) attach(CinemaHall.seating(bank).buffers(), roomMaterial)
         for (row in CinemaLayout.selectableRows) {
-            backrests[row] = attach(CinemaHall.centreBackrest(row), roomMaterial)
+            backrests[row] = attach(CinemaHall.centreBackrest(row).buffers(), roomMaterial)
         }
     }
 
-    fun place(pose: Pose) = entities.forEach { it.setComponent(Transform(pose)) }
+    fun place(pose: Pose) {
+        entities.forEach { it.setComponent(Transform(pose)) }
+    }
+
     fun show(visible: Boolean, row: Int) {
         val hiddenSeat = backrests[row]
         entities.forEach { it.setComponent(Visible(visible && it != hiddenSeat)) }
@@ -240,26 +243,97 @@ internal class CinemaGeometry {
     private class Box(
         val x: Float, val y: Float, val z: Float,
         val w: Float, val h: Float, val d: Float, val color: Int, val surface: CinemaSurface,
-        val inside: Boolean, val rounded: Boolean,
+        val inside: Boolean, val rounded: Boolean, val buriedBottom: Boolean,
     )
     private val boxes = ArrayList<Box>()
 
     fun box(x: Float, y: Float, z: Float, w: Float, h: Float, d: Float, color: Int,
-            surface: CinemaSurface = CinemaSurface.PLAIN, inside: Boolean = false, rounded: Boolean = false) {
-        boxes.add(Box(x, y, z, w, h, d, color, surface, inside, rounded))
+            surface: CinemaSurface = CinemaSurface.PLAIN, inside: Boolean = false, rounded: Boolean = false, buriedBottom: Boolean = false) {
+        boxes.add(Box(x, y, z, w, h, d, color, surface, inside, rounded, buriedBottom))
     }
 
-    class Buffers(count: Int, cushions: Int) {
-        private val vertices = count * 24 + cushions * 8
+    class Buffers(vertices: Int, triangles: Int) {
         val positions = FloatArray(vertices * 3)
         val normals = FloatArray(positions.size)
         val uv = FloatArray(vertices * 2)
         val colors = IntArray(vertices)
-        val indices = IntArray(count * 36 + cushions * 48)
+        val indices = IntArray(triangles * 3)
+
+        fun mesh(material: SceneMaterial): SceneMesh {
+            orientForSpatial()
+            return SceneMesh.meshWithMaterials(
+                positions, normals, uv, colors, indices, intArrayOf(0, indices.size), arrayOf(material), false,
+            )
+        }
+
+        // Construction uses (b-a) x (c-a) along the visible normal. The
+        // front face seen on Quest for these SceneMesh vertices is reversed.
+        // Convert once at upload, including the inward-facing enclosure.
+        fun orientForSpatial() {
+            for (i in indices.indices step 3) {
+                val b = indices[i + 1]
+                indices[i + 1] = indices[i + 2]
+                indices[i + 2] = b
+            }
+        }
+    }
+
+    // Test the entire face against a single convex solid. A partially
+    // covered face must remain, even if most of it lies inside a neighbour.
+    private fun hiddenFaces(b: Box): Int {
+        if (b.inside) return 0
+        var mask = if (b.buriedBottom) 1 shl 5 else 0
+        for (o in boxes) {
+            if (o === b || o.inside) continue
+            val x = kotlin.math.abs(b.x - o.x) * 2f
+            if (x > b.w + o.w) continue
+            val y = kotlin.math.abs(b.y - o.y) * 2f
+            if (y > b.h + o.h) continue
+            val z = kotlin.math.abs(b.z - o.z) * 2f
+            if (z > b.d + o.d) continue
+            val fitsX = x + b.w <= o.w
+            val fitsY = y + b.h <= o.h
+            val fitsZ = z + b.d <= o.d
+            // The octagonal prism excludes four diagonal corners.
+            val diagonal = o.w + o.h - 2 * minOf(.067f, o.h * .29f)
+            if (fitsX && fitsY && (!o.rounded || x + b.w + y + b.h <= diagonal)) {
+                if (covered(b.z - b.d/2, o.z, o.d, -1)) mask = mask or 1
+                if (covered(b.z + b.d/2, o.z, o.d, 1)) mask = mask or 2
+            }
+            // Rounded end caps are contained by the tested rectangle. Keep
+            // their side strips intact to preserve the bevel and UV seam.
+            if (b.rounded) continue
+            if (fitsY && fitsZ) {
+                val lo = b.x - b.w/2
+                val hi = b.x + b.w/2
+                if (covered(lo, o.x, o.w, -1) && (!o.rounded || 2*kotlin.math.abs(lo-o.x)+y+b.h < diagonal)) mask = mask or 4
+                if (covered(hi, o.x, o.w, 1) && (!o.rounded || 2*kotlin.math.abs(hi-o.x)+y+b.h < diagonal)) mask = mask or 8
+            }
+            if (fitsX && fitsZ) {
+                val hi = b.y + b.h/2
+                val lo = b.y - b.h/2
+                if (covered(hi, o.y, o.h, 1) && (!o.rounded || 2*kotlin.math.abs(hi-o.y)+x+b.w < diagonal)) mask = mask or 16
+                if (covered(lo, o.y, o.h, -1) && (!o.rounded || 2*kotlin.math.abs(lo-o.y)+x+b.w < diagonal)) mask = mask or 32
+            }
+        }
+        return mask
+    }
+
+    private fun covered(point: Float, centre: Float, extent: Float, sign: Int): Boolean {
+        val distance = (point - centre) * sign
+        return distance >= -extent/2 && distance < extent/2 - .00001f
     }
 
     fun buffers(): Buffers {
-        val result = Buffers(boxes.size, boxes.count { it.rounded })
+        val hidden = IntArray(boxes.size) { hiddenFaces(boxes[it]) }
+        val cushions = boxes.count { it.rounded }
+        var quads = (boxes.size - cushions) * 6
+        var caps = cushions * 2
+        for (i in boxes.indices) {
+            val count = Integer.bitCount(hidden[i])
+            if (boxes[i].rounded) caps -= count else quads -= count
+        }
+        val result = Buffers(quads * 4 + cushions * 16 + caps * 8, quads * 2 + cushions * 16 + caps * 6)
         // Each corner index encodes the positive X, Y and Z sides in bits 0, 1 and 2.
         val faces = arrayOf(
             intArrayOf(2, 3, 1, 0), intArrayOf(4, 5, 7, 6),
@@ -275,7 +349,7 @@ internal class CinemaGeometry {
         val triangles = intArrayOf(0, 1, 2, 0, 2, 3)
         var vertex = 0
         var index = 0
-        for (box in boxes) {
+        for ((boxIndex, box) in boxes.withIndex()) {
             val band = CinemaSpill.band(box.z)
             val tile = box.surface.ordinal
             val u = (tile % 4) * .25f + 9f / 1024f
@@ -289,8 +363,10 @@ internal class CinemaGeometry {
                 val y = box.h / 2
                 val xs = floatArrayOf(-x + radius, x - radius, x, x, x - radius, -x + radius, -x, -x)
                 val ys = floatArrayOf(-y, -y, -y + radius, y - radius, y, y, y - radius, -y + radius)
-                val start = vertex
+                val rings = IntArray(4)
                 for (ring in 0..3) {
+                    if (hidden[boxIndex] and (1 shl ring) != 0) continue
+                    rings[ring] = vertex
                     val side = if (ring % 2 == 0) -1f else 1f
                     for (i in 0..7) {
                         val base = vertex * 3
@@ -312,17 +388,18 @@ internal class CinemaGeometry {
                         result.colors[vertex++] = shadeColor(box.color, brightness)
                     }
                 }
-                for (i in 1..6) {
-                    result.indices[index++] = start
-                    result.indices[index++] = start + i + 1
-                    result.indices[index++] = start + i
-                    result.indices[index++] = start + 8
-                    result.indices[index++] = start + 8 + i
-                    result.indices[index++] = start + 9 + i
+                for (ring in 0..1) {
+                    if (hidden[boxIndex] and (1 shl ring) != 0) continue
+                    val start = rings[ring]
+                    for (i in 1..6) {
+                        result.indices[index++] = start
+                        result.indices[index++] = start + i + 1 - ring
+                        result.indices[index++] = start + i + ring
+                    }
                 }
                 for (i in 0..7) {
-                    val a = start + 16 + i
-                    val b = start + 16 + (i + 1) % 8
+                    val a = rings[2] + i
+                    val b = rings[2] + (i + 1) % 8
                     result.indices[index++] = a
                     result.indices[index++] = b
                     result.indices[index++] = b + 8
@@ -334,6 +411,7 @@ internal class CinemaGeometry {
             }
             val direction = if (box.inside) -1f else 1f
             for ((face, corners) in faces.withIndex()) {
+                if (hidden[boxIndex] and (1 shl face) != 0) continue
                 val first = vertex
                 val normal = normals[face]
                 val shade = shades[if (box.inside) face xor 1 else face]
@@ -358,6 +436,7 @@ internal class CinemaGeometry {
                 for (offset in triangles) result.indices[index++] = first + offset
             }
         }
+        check(vertex == result.colors.size && index == result.indices.size)
         return result
     }
 
@@ -366,11 +445,4 @@ internal class CinemaGeometry {
         return 0xff000000.toInt() or channel(16) or channel(8) or channel(0)
     }
 
-    fun mesh(material: SceneMaterial): SceneMesh {
-        val data = buffers()
-        return SceneMesh.meshWithMaterials(
-            data.positions, data.normals, data.uv, data.colors,
-            data.indices, intArrayOf(0, data.indices.size), arrayOf(material), false,
-        )
-    }
 }

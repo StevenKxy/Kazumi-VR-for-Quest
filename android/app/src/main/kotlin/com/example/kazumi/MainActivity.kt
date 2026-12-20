@@ -47,13 +47,17 @@ class MainActivity: AudioServiceActivity() {
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            TheaterActivity.current?.traceMain(if (TheaterActivity.current?.inputBlocked == true) "blocked" else "down")
+        }
         if (TheaterActivity.current?.inputBlocked == true) return true
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                downEvent?.recycle()
+                if (downEvent != null) cancelPanelTouch()
                 downEvent = MotionEvent.obtainNoHistory(event)
             }
             MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_UP -> {
+                TheaterActivity.current?.traceMain(if (event.actionMasked == MotionEvent.ACTION_UP) "up" else "cancel")
                 if (downEvent == null) return true
                 downEvent?.recycle()
                 downEvent = null
@@ -73,6 +77,7 @@ class MainActivity: AudioServiceActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val theater = TheaterActivity.current
+        theater?.readThumbKey(event)
         if (event.action == KeyEvent.ACTION_DOWN) {
             if (theater?.scrollBlocked == true &&
                 event.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT
@@ -158,6 +163,7 @@ class MainActivity: AudioServiceActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        TheaterActivity.current?.traceMain(if (hasFocus) "focus" else "blur")
         if (hasFocus) {
             applySystemBarsState()
         }
@@ -183,7 +189,7 @@ class MainActivity: AudioServiceActivity() {
             TheaterActivity.sideChannel = channel
             channel.setMethodCallHandler { call, result ->
                 val theater = TheaterActivity.current
-                if (theater == null) result.success(null) else theater.handleSide(call, result, flutterEngine.dartExecutor.binaryMessenger)
+                if (theater == null) result.success(null) else theater.handleSide(call, result)
             }
         }
         theaterChannel = MethodChannel(

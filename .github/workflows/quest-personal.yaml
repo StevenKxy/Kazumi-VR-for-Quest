@@ -1,4 +1,5 @@
 name: Quest personal APK
+run-name: "Quest APK · ${{ github.ref_name }} · ${{ github.sha }}"
 
 on:
   workflow_dispatch:
@@ -8,13 +9,26 @@ permissions:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/Quest3-vr'
+    name: ${{ github.ref == 'refs/heads/Beta-Channel' && 'Quest Beta APK' || 'Quest personal APK' }}
+    if: github.ref == 'refs/heads/Quest3-vr' || github.ref == 'refs/heads/Beta-Channel'
     runs-on: ubuntu-24.04
     environment: quest-private
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Select APK channel and version
+        id: channel
+        shell: bash
+        run: |
+          version=$(awk '/^version:/ {split($2, v, /[+]/); print v[1]; exit}' pubspec.yaml)
+          if [[ "$GITHUB_REF" == refs/heads/Beta-Channel ]]; then
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta$ ]] || exit 1
+            echo "apk=Kazumi-Quest-V${version}.apk" >> "$GITHUB_OUTPUT"
+          else
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+            echo "apk=Kazumi-Quest.apk" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
@@ -50,10 +64,10 @@ jobs:
                  }' "$RUNNER_TEMP/quest-build.log"
             exit 1
           fi
-          cp build/app/outputs/flutter-apk/app-release.apk Kazumi-Quest.apk
+          cp build/app/outputs/flutter-apk/app-release.apk "${{ steps.channel.outputs.apk }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: Kazumi-Quest.apk
+          path: ${{ steps.channel.outputs.apk }}
           archive: false
           if-no-files-found: error
           retention-days: 1

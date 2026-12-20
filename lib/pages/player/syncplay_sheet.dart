@@ -1,33 +1,125 @@
 import 'dart:math';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
-
 import 'package:kazumi/bean/dialog/adaptive_bottom_sheet.dart';
 import 'package:kazumi/bean/dialog/material_bottom_sheet.dart';
 import 'package:kazumi/bean/widget/loading_indicator.dart';
 import 'package:kazumi/bean/widget/split_list_row.dart';
 import 'package:kazumi/bean/widget/tonal_card.dart';
 import 'package:kazumi/pages/player/player_controller.dart';
+import 'package:kazumi/pages/video/quest_side_panel.dart';
 import 'package:kazumi/services/player/syncplay_endpoint.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/utils/device.dart';
 
+WindowBinding syncBinding(
+  PlayerController player,
+  Future<void> Function(int, {int currentRoad, int offset}) change,
+) {
+  final refresh = ValueNotifier(0);
+  return WindowBinding(QuestPanelKind.sync,
+    () => {
+      'session': player.syncplay.hasSession,
+      'room': player.syncplay.syncplayRoom,
+      'rtt': player.syncplay.syncplayClientRtt,
+      'server': _readEndPoint(),
+      'username': GStorage.getSetting<String>(SettingsKeys.syncPlayUserName),
+    },
+    (cmd) async {
+      switch (cmd['op']) {
+        case 'exit':
+          await player.exitSyncPlayRoom();
+        case 'server':
+          await GStorage.putSetting<String>(
+            SettingsKeys.syncPlayEndPoint,
+            cmd['value'],
+          );
+        case 'join':
+          GStorage.putSetting<String>(
+            SettingsKeys.syncPlayUserName,
+            cmd['username'],
+          );
+          player.createSyncPlayRoom(cmd['room'], cmd['username'], change);
+      }
+      refresh.value++;
+      return null;
+    },
+    changes: refresh,
+  );
+}
+
+Widget remoteSync(
+  WindowData data,
+  Future<dynamic> Function(WindowData) action,
+  VoidCallback close,
+) => _SyncPlayHomeSheet(
+  playerController: null,
+  remote: data,
+  exit: () => action({'op': 'exit'}),
+  onClose: close,
+  onSelect: (context, destination) => Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      builder: (_) => Material(
+        child: destination == _SyncPlayDestination.server
+            ? _SyncPlayServerSheet(
+                server: data['server'],
+                save: (v) => action({'op': 'server', 'value': v}),
+              )
+            : _SyncPlayRoomSheet(
+                isCreate: destination == _SyncPlayDestination.create,
+                playerController: null,
+                changeEpisode: null,
+                username: data['username'],
+                join: (room, user) =>
+                    action({'op': 'join', 'room': room, 'username': user}),
+              ),
+      ),
+    ),
+  ),
+);
+
 // Close each step before opening the next to avoid stacked modal routes.
 enum _SyncPlayDestination { create, join, server }
+
+// The panel's own Navigator owns the form routes. Closing the root only
+// dismisses the window; the player continues to own the room connection.
+Widget syncPlayWindow({
+  required PlayerController playerController,
+  required Future<void> Function(int episode, {int currentRoad, int offset})
+  changeEpisode,
+  required VoidCallback onClose,
+}) => _SyncPlayHomeSheet(
+  playerController: playerController,
+  onClose: onClose,
+  onSelect: (context, destination) {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => Material(
+          child: destination == _SyncPlayDestination.server
+              ? const _SyncPlayServerSheet()
+              : _SyncPlayRoomSheet(
+                  isCreate: destination == _SyncPlayDestination.create,
+                  playerController: playerController,
+                  changeEpisode: changeEpisode,
+                ),
+        ),
+      ),
+    );
+  },
+);
 
 Future<void> showSyncPlaySheet(
   BuildContext context, {
   required PlayerController playerController,
   required Future<void> Function(int episode, {int currentRoad, int offset})
-      changeEpisode,
+  changeEpisode,
 }) async {
   final _SyncPlayDestination? destination =
       await _showStep<_SyncPlayDestination>(
-    context,
-    (context) => _SyncPlayHomeSheet(playerController: playerController),
-  );
+        context,
+        (context) => _SyncPlayHomeSheet(playerController: playerController),
+      );
   if (destination == null || !context.mounted) {
     return;
   }
@@ -35,12 +127,11 @@ Future<void> showSyncPlaySheet(
     context,
     (context) => switch (destination) {
       _SyncPlayDestination.create ||
-      _SyncPlayDestination.join =>
-        _SyncPlayRoomSheet(
-          isCreate: destination == _SyncPlayDestination.create,
-          playerController: playerController,
-          changeEpisode: changeEpisode,
-        ),
+      _SyncPlayDestination.join => _SyncPlayRoomSheet(
+        isCreate: destination == _SyncPlayDestination.create,
+        playerController: playerController,
+        changeEpisode: changeEpisode,
+      ),
       _SyncPlayDestination.server => const _SyncPlayServerSheet(),
     },
   );
@@ -76,6 +167,7 @@ InputDecoration _sheetInputDecoration({
 class _SyncPlaySheetScaffold extends StatelessWidget {
   const _SyncPlaySheetScaffold({
     required this.title,
+    this.onClose,
     this.description,
     required this.bodyBuilder,
     this.showCancel = false,
@@ -83,6 +175,7 @@ class _SyncPlaySheetScaffold extends StatelessWidget {
   });
 
   final String title;
+  final VoidCallback? onClose;
   final String? description;
   final Widget Function(BuildContext context, bool compact) bodyBuilder;
   final bool showCancel;
@@ -107,7 +200,7 @@ class _SyncPlaySheetScaffold extends StatelessWidget {
             title: title,
             description: showDescription ? description : null,
             compact: compact,
-            onClose: () => Navigator.of(context).pop(),
+            onClose: onClose ?? () => Navigator.of(context).pop(),
             trailing: compact && primaryAction != null
                 ? Row(
                     mainAxisSize: MainAxisSize.min,
@@ -115,7 +208,7 @@ class _SyncPlaySheetScaffold extends StatelessWidget {
                       primaryAction!,
                       const SizedBox(width: 8),
                       IconButton(
-                        onPressed: () => Navigator.of(context).pop(),
+                        onPressed: onClose ?? () => Navigator.of(context).pop(),
                         tooltip: '关闭',
                         icon: const Icon(Icons.close_rounded),
                       ),
@@ -155,29 +248,57 @@ class _SyncPlaySheetScaffold extends StatelessWidget {
 }
 
 class _SyncPlayHomeSheet extends StatelessWidget {
-  const _SyncPlayHomeSheet({required this.playerController});
+  const _SyncPlayHomeSheet({
+    required this.playerController,
+    this.onClose,
+    this.onSelect,
+    this.remote,
+    this.exit,
+  });
 
-  final PlayerController playerController;
+  final VoidCallback? onClose;
+  final void Function(BuildContext, _SyncPlayDestination)? onSelect;
+
+  void _select(BuildContext context, _SyncPlayDestination destination) {
+    if (onSelect != null) {
+      onSelect!(context, destination);
+    } else {
+      Navigator.of(context).pop(destination);
+    }
+  }
+
+  final PlayerController? playerController;
+  final WindowData? remote;
+  final VoidCallback? exit;
+  String get endpoint => remote?['server'] ?? _readEndPoint();
 
   @override
   Widget build(BuildContext context) {
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
 
-    return Observer(builder: (context) {
+    Widget body(BuildContext context) {
       // Read all observables here; the deferred body builder is not tracked.
-      final bool hasSession = playerController.syncplay.hasSession;
-      final String room = playerController.syncplay.syncplayRoom;
-      final int rtt = playerController.syncplay.syncplayClientRtt;
+      final bool hasSession =
+          remote?['session'] ?? playerController!.syncplay.hasSession;
+      final String room =
+          remote?['room'] ?? playerController!.syncplay.syncplayRoom;
+      final int rtt =
+          remote?['rtt'] ?? playerController!.syncplay.syncplayClientRtt;
       final bool connected = room.isNotEmpty;
       // Lock server selection while connected, even before joining a room.
       final bool connecting = hasSession && !connected;
 
       return _SyncPlaySheetScaffold(
         title: '一起看',
+        onClose: onClose,
         primaryAction: hasSession
             ? FilledButton.tonalIcon(
                 onPressed: () async {
-                  await playerController.exitSyncPlayRoom();
+                  if (exit != null) {
+                    exit!();
+                    return;
+                  }
+                  await playerController!.exitSyncPlayRoom();
                 },
                 style: FilledButton.styleFrom(
                   backgroundColor: colorScheme.errorContainer,
@@ -197,7 +318,9 @@ class _SyncPlayHomeSheet extends StatelessWidget {
           return _buildLobby(context, compact: compact);
         },
       );
-    });
+    }
+
+    return remote == null ? Observer(builder: body) : body(context);
   }
 
   Widget _buildConnecting(BuildContext context) {
@@ -209,10 +332,7 @@ class _SyncPlayHomeSheet extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         child: Row(
           children: [
-            const SizedBox.square(
-              dimension: 22,
-              child: LoadingIndicator(),
-            ),
+            const SizedBox.square(dimension: 22, child: LoadingIndicator()),
             const SizedBox(width: 16),
             Expanded(
               child: Column(
@@ -228,7 +348,7 @@ class _SyncPlayHomeSheet extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    _readEndPoint(),
+                    endpoint,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colorScheme.onSurfaceVariant,
@@ -250,28 +370,29 @@ class _SyncPlayHomeSheet extends StatelessWidget {
         Row(
           children: [
             Expanded(
-                child: _ChoiceCard(
-              icon: Icons.add_circle_outline_rounded,
-              title: '创建房间',
-              onTap: () =>
-                  Navigator.of(context).pop(_SyncPlayDestination.create),
-            )),
+              child: _ChoiceCard(
+                icon: Icons.add_circle_outline_rounded,
+                title: '创建房间',
+                onTap: () => _select(context, _SyncPlayDestination.create),
+              ),
+            ),
             const SizedBox(width: 12),
             Expanded(
-                child: _ChoiceCard(
-              icon: Icons.login_rounded,
-              title: '加入房间',
-              onTap: () => Navigator.of(context).pop(_SyncPlayDestination.join),
-            )),
+              child: _ChoiceCard(
+                icon: Icons.login_rounded,
+                title: '加入房间',
+                onTap: () => _select(context, _SyncPlayDestination.join),
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 16),
         ListTile(
           contentPadding: const EdgeInsets.symmetric(horizontal: 8),
           title: const Text('同步服务器'),
-          subtitle: Text(_readEndPoint(), overflow: TextOverflow.ellipsis),
+          subtitle: Text(endpoint, overflow: TextOverflow.ellipsis),
           trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: () => Navigator.of(context).pop(_SyncPlayDestination.server),
+          onTap: () => _select(context, _SyncPlayDestination.server),
         ),
       ],
     );
@@ -308,7 +429,7 @@ class _SyncPlayHomeSheet extends StatelessWidget {
                 context,
                 icon: Icons.dns_outlined,
                 label: '同步服务器',
-                value: _readEndPoint(),
+                value: endpoint,
               ),
             ],
           ),
@@ -357,8 +478,11 @@ class _SyncPlayHomeSheet extends StatelessWidget {
 }
 
 class _ChoiceCard extends StatelessWidget {
-  const _ChoiceCard(
-      {required this.icon, required this.title, required this.onTap});
+  const _ChoiceCard({
+    required this.icon,
+    required this.title,
+    required this.onTap,
+  });
   final IconData icon;
   final String title;
   final VoidCallback onTap;
@@ -390,12 +514,16 @@ class _SyncPlayRoomSheet extends StatefulWidget {
     required this.isCreate,
     required this.playerController,
     required this.changeEpisode,
+    this.username,
+    this.join,
   });
 
   final bool isCreate;
-  final PlayerController playerController;
-  final Future<void> Function(int episode, {int currentRoad, int offset})
-      changeEpisode;
+  final String? username;
+  final void Function(String, String)? join;
+  final PlayerController? playerController;
+  final Future<void> Function(int episode, {int currentRoad, int offset})?
+  changeEpisode;
 
   @override
   State<_SyncPlayRoomSheet> createState() => _SyncPlayRoomSheetState();
@@ -430,6 +558,7 @@ class _SyncPlayRoomSheetState extends State<_SyncPlayRoomSheet> {
   void initState() {
     super.initState();
     _usernameController.text =
+        widget.username ??
         GStorage.getSetting<String>(SettingsKeys.syncPlayUserName);
     if (_usernameController.text.isEmpty) {
       _usernameController.text = _generateUserName();
@@ -448,13 +577,22 @@ class _SyncPlayRoomSheetState extends State<_SyncPlayRoomSheet> {
       return;
     }
     final String username = _usernameController.text.trim();
-    final String room =
-        widget.isCreate ? _createdRoom : _roomController.text.trim();
+    final String room = widget.isCreate
+        ? _createdRoom
+        : _roomController.text.trim();
+    if (widget.join != null) {
+      widget.join!(room, username);
+      Navigator.of(context).pop();
+      return;
+    }
     GStorage.putSetting<String>(SettingsKeys.syncPlayUserName, username);
 
     Navigator.of(context).pop();
-    widget.playerController
-        .createSyncPlayRoom(room, username, widget.changeEpisode);
+    widget.playerController!.createSyncPlayRoom(
+      room,
+      username,
+      widget.changeEpisode!,
+    );
   }
 
   @override
@@ -467,7 +605,8 @@ class _SyncPlayRoomSheetState extends State<_SyncPlayRoomSheet> {
       primaryAction: FilledButton.icon(
         onPressed: _submit,
         icon: Icon(
-            isCreate ? Icons.play_circle_outline_rounded : Icons.login_rounded),
+          isCreate ? Icons.play_circle_outline_rounded : Icons.login_rounded,
+        ),
         label: Text(isCreate ? '创建并加入' : '加入房间'),
       ),
       bodyBuilder: (context, compact) {
@@ -520,10 +659,7 @@ class _SyncPlayRoomSheetState extends State<_SyncPlayRoomSheet> {
       textInputAction: TextInputAction.next,
       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
       autovalidateMode: AutovalidateMode.onUserInteraction,
-      decoration: _sheetInputDecoration(
-        labelText: '房间号',
-        hintText: '6-10 位数字',
-      ),
+      decoration: _sheetInputDecoration(labelText: '房间号', hintText: '6-10 位数字'),
       validator: (value) {
         final String text = (value ?? '').trim();
         if (text.isEmpty) {
@@ -562,7 +698,9 @@ class _SyncPlayRoomSheetState extends State<_SyncPlayRoomSheet> {
 }
 
 class _SyncPlayServerSheet extends StatefulWidget {
-  const _SyncPlayServerSheet();
+  const _SyncPlayServerSheet({this.server, this.save});
+  final String? server;
+  final ValueChanged<String>? save;
 
   @override
   State<_SyncPlayServerSheet> createState() => _SyncPlayServerSheetState();
@@ -583,7 +721,7 @@ class _SyncPlayServerSheetState extends State<_SyncPlayServerSheet> {
   @override
   void initState() {
     super.initState();
-    final String savedEndPoint = _readEndPoint();
+    final String savedEndPoint = widget.server ?? _readEndPoint();
     if (officialSyncPlayEndPoints.contains(savedEndPoint)) {
       _selectedEndPoint = savedEndPoint;
     } else {
@@ -607,7 +745,11 @@ class _SyncPlayServerSheetState extends State<_SyncPlayServerSheet> {
         return;
       }
     }
-    GStorage.putSetting<String>(SettingsKeys.syncPlayEndPoint, endPoint);
+    if (widget.save != null) {
+      widget.save!(endPoint);
+    } else {
+      GStorage.putSetting<String>(SettingsKeys.syncPlayEndPoint, endPoint);
+    }
     Navigator.of(context).pop();
   }
 
@@ -617,10 +759,7 @@ class _SyncPlayServerSheetState extends State<_SyncPlayServerSheet> {
       title: '同步服务器',
       description: '房间成员需使用同一服务器',
       showCancel: true,
-      primaryAction: FilledButton(
-        onPressed: _save,
-        child: const Text('保存'),
-      ),
+      primaryAction: FilledButton(onPressed: _save, child: const Text('保存')),
       bodyBuilder: (context, compact) {
         final List<String> endPoints = [
           ...officialSyncPlayEndPoints,
@@ -630,12 +769,14 @@ class _SyncPlayServerSheetState extends State<_SyncPlayServerSheet> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SplitListGroup(children: [
-              for (final endPoint in endPoints)
-                Builder(
-                  builder: (context) => _buildEndPointTile(context, endPoint),
-                ),
-            ]),
+            SplitListGroup(
+              children: [
+                for (final endPoint in endPoints)
+                  Builder(
+                    builder: (context) => _buildEndPointTile(context, endPoint),
+                  ),
+              ],
+            ),
             if (_selectedEndPoint == _customOption) ...[
               const SizedBox(height: 16),
               TextField(

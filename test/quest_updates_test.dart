@@ -5,6 +5,85 @@ import 'package:http/testing.dart';
 import 'package:kazumi/services/quest_updates.dart';
 
 void main() {
+  test('Beta is opt-in for VR only and ignores unrelated previews', () async {
+    final client = MockClient(
+      (_) async => http.Response(
+        jsonEncode([
+          for (final tag in [
+            'V1.0.0',
+            'V1.0.2-beta',
+            'V1.0.10-beta',
+            'V1.1.0-rc',
+            'V1.0.11-beta',
+            'V1.2.0',
+            'V2.0.0-pre',
+          ])
+            {
+              'tag_name': tag,
+              'draft': tag == 'V1.0.11-beta',
+              'prerelease': tag != 'V1.0.0' && tag != 'V1.0.2-beta',
+            },
+        ]),
+        200,
+      ),
+    );
+    expect((await QuestUpdates.fetch(client, QuestUpdates.vr))!.tag, 'V1.0.0');
+    expect(
+      (await QuestUpdates.fetch(
+        client,
+        QuestUpdates.original,
+        includeBeta: true,
+      ))!.tag,
+      'V1.0.0',
+    );
+    final latest = await QuestUpdates.fetch(
+      client,
+      QuestUpdates.vr,
+      includeBeta: true,
+    );
+    expect(latest!.tag, 'V1.0.10-beta');
+    expect(latest.url, endsWith('/releases/tag/V1.0.10-beta'));
+    expect(latest.newerThan('1.0.10-beta-dev'), isFalse);
+    expect(latest.newerThan('1.0.10'), isFalse);
+    expect(latest.newerThan('1.0.1-beta+20504'), isTrue);
+    expect(latest.newerThan('1.1.0'), isFalse);
+  });
+
+  test('VR release supersedes its beta, including across minor versions', () {
+    const stable = QuestRelease(QuestUpdates.vr, 'V1.3.4', '');
+    const beta = QuestRelease(QuestUpdates.vr, 'V1.2.4-beta', '');
+    expect(stable.newerThan(beta.tag), isTrue);
+    expect(stable.newerThan('1.3.4-beta'), isTrue);
+    expect(stable.newerThan('1.3.4-dev'), isFalse);
+    expect(beta.newerThan('1.2.3'), isTrue);
+    expect(beta.newerThan('1.2.4-beta'), isFalse);
+    expect(beta.newerThan(stable.tag), isFalse);
+  });
+
+  test('channel choice applies before upstream fallback', () async {
+    final client = MockClient((request) async {
+      final vr = request.url.path.contains(QuestUpdates.vr);
+      return http.Response(
+        jsonEncode([
+          {
+            'tag_name': vr ? 'V99.0.1-beta' : 'v99.0.0',
+            'draft': false,
+            'prerelease': vr,
+          },
+        ]),
+        200,
+      );
+    });
+    expect(
+      (await QuestUpdates.lookup(client, ''))!.repo,
+      QuestUpdates.original,
+    );
+    expect(
+      (await QuestUpdates.lookup(client, '', includeBeta: true))!.tag,
+      'V99.0.1-beta',
+    );
+  });
+
   test(
     'stable release selection ignores previews, drafts and invalid tags',
     () async {

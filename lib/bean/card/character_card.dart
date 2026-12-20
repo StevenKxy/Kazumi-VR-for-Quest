@@ -8,9 +8,11 @@ class CharacterCard extends StatelessWidget {
   const CharacterCard({
     super.key,
     required this.characterItem,
+    this.onOpen,
   });
 
   final CharacterItem characterItem;
+  final ValueChanged<CharacterItem>? onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -28,20 +30,13 @@ class CharacterCard extends StatelessWidget {
           : null,
       trailing: Text(characterItem.relation),
       onTap: () {
+        if (onOpen != null) {
+          onOpen!(characterItem);
+          return;
+        }
         showAdaptiveBottomSheet<void>(
           context: context,
-          builder: (context) {
-            return CharacterPage(
-              characterID: characterItem.id,
-              characterName: characterItem.name,
-              characterRelation: characterItem.relation,
-              actorNames: characterItem.actorList
-                  .map((actor) => actor.name.trim())
-                  .where((name) => name.isNotEmpty)
-                  .toSet()
-                  .toList(),
-            );
-          },
+          builder: (_) => CharacterPage.fromItem(characterItem),
         );
       },
     );

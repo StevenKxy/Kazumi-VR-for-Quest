@@ -1,3 +1,4 @@
+import 'package:kazumi/pages/info/info_window.dart';
 import 'dart:async';
 import 'dart:ui';
 
@@ -13,6 +14,8 @@ import 'package:kazumi/bean/widget/collect_button.dart';
 import 'package:kazumi/modules/bangumi/bangumi_item.dart';
 import 'package:kazumi/pages/collect/collect_controller.dart';
 import 'package:kazumi/pages/video/quest_side_panel.dart';
+import 'package:kazumi/pages/info/character_page.dart';
+import 'package:kazumi/modules/characters/character_item.dart';
 import 'package:kazumi/services/platform/quest_theater.dart';
 import 'package:kazumi/utils/device.dart';
 import 'package:kazumi/pages/info/info_actions_menu.dart';
@@ -44,7 +47,7 @@ class InfoPage extends StatefulWidget {
 
   final BangumiItem inputBangumiItem;
   final InfoController infoController;
-  final PluginsController pluginsController;
+  final PluginsController? pluginsController;
 
   @override
   State<InfoPage> createState() => _InfoPageState();
@@ -64,10 +67,14 @@ class _InfoPageState extends State<InfoPage>
   );
 
   InfoController get infoController => widget.infoController;
+  WindowInfoController? get remote => infoController is WindowInfoController
+      ? infoController as WindowInfoController
+      : null;
   late final TabController infoTabController;
   late final bool showRating;
 
   bool _sourcesOpen = false;
+  CharacterItem? _character;
   bool commentsIsLoading = false;
   bool charactersIsLoading = false;
   bool commentsQueryTimeout = false;
@@ -193,9 +200,7 @@ class _InfoPageState extends State<InfoPage>
       KazumiDialog.showToast(message: '请先开启 Bangumi 同步');
       return;
     }
-    final localType = infoController.collectController.getCollectType(
-      infoController.bangumiItem,
-    );
+    final localType = infoController.collectionType;
     if (localType == 0) {
       KazumiDialog.showToast(message: '请先追番');
       return;
@@ -207,6 +212,7 @@ class _InfoPageState extends State<InfoPage>
         message: '正在加载最新评价…',
         barrierDismissible: isDesktop(),
       );
+      if (!mounted) return;
       final editing = draft?.hasReviewContent ?? false;
       final submitted = await task.wait(
         showRatingReviewDialog(
@@ -249,7 +255,8 @@ class _InfoPageState extends State<InfoPage>
       );
     }
     infoTabController = TabController(length: _infoTabs.length, vsync: this);
-    showRating = GStorage.getSetting(SettingsKeys.showRating);
+    showRating =
+        remote?.showRating ?? GStorage.getSetting(SettingsKeys.showRating);
     infoTabController.addListener(onInfoTabChanged);
   }
 
@@ -296,6 +303,7 @@ class _InfoPageState extends State<InfoPage>
 
   @override
   void dispose() {
+    remote?.call('dispose');
     infoTabController.removeListener(onInfoTabChanged);
     infoController.characterList.clear();
     infoController.clearComments();
@@ -332,7 +340,7 @@ class _InfoPageState extends State<InfoPage>
   }
 
   void _startWatching() {
-    if (widget.pluginsController.pluginList.isEmpty) {
+    if (widget.pluginsController!.pluginList.isEmpty) {
       KazumiDialog.showToast(
         message: '还没有规则，无法开始观看',
         showActionButton: true,
@@ -399,7 +407,10 @@ class _InfoPageState extends State<InfoPage>
                       bangumiItem: infoController.bangumiItem,
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
-                  InfoActionsMenu(bangumiItem: infoController.bangumiItem),
+                  InfoActionsMenu(
+                    bangumiItem: infoController.bangumiItem,
+                    remote: remote?.call,
+                  ),
                   SizedBox(width: 8),
                 ],
                 toolbarHeight: kToolbarHeight,
@@ -495,6 +506,18 @@ class _InfoPageState extends State<InfoPage>
               relationsQueryTimeout: infoController.relationsQueryTimeout,
               relationsHasLoaded: infoController.relationsHasLoaded,
               loadRelations: loadRelations,
+              lookupYear: remote == null
+                  ? null
+                  : (id) async =>
+                        await remote!.call('year', {'id': id}) as String?,
+              searchTag: remote == null
+                  ? null
+                  : (tag) => remote!.call('search', {'tag': tag}),
+              onCharacter: remote != null
+                  ? (item) => remote!.call('character', {'id': item.id})
+                  : QuestTheater.enabled
+                  ? (item) => setState(() => _character = item)
+                  : null,
               onRelated: widget.onClose == null ? null : _openRelated,
               isLoading: showBangumiInfoSkeleton,
             );
@@ -510,31 +533,57 @@ class _InfoPageState extends State<InfoPage>
               icon: const Icon(Icons.play_arrow_rounded),
             ),
     );
-    if (!QuestTheater.enabled || widget.onClose != null) return page;
+    final window = remote;
+    if (window != null) {
+      return Observer(
+        builder: (_) => WindowCollection(
+          type: window.collectionType,
+          change: window.collect,
+          child: page,
+        ),
+      );
+    }
+    if (!QuestTheater.enabled) return page;
     return Stack(
       fit: StackFit.expand,
       children: [
         page,
-        if (_sourcesOpen)
-          QuestSidePanel(
-            onClose: _closeSources,
-            builder: (_) => SourceSheet(
-              infoController: infoController,
-              onClose: _closeSources,
-              onPlay: (args) {
-                _closeSources();
-                context.pushNamed('/video/', arguments: args);
-              },
+        if (_character case final item?)
+          if (ModalRoute.isCurrentOf(context) != false)
+            QuestSidePanel(
+              key: ValueKey(item.id),
+              binding: characterBinding(item),
+              onClose: _closeCharacter,
             ),
+        if (_sourcesOpen)
+          SourceSheet(
+            key: const ValueKey('sources'),
+            spatial: true,
+            infoController: infoController,
+            onClose: _closeSources,
+            onPlay: (args) {
+              _closeSources();
+              context.pushNamed('/video/', arguments: args);
+            },
           ),
       ],
     );
   }
 
+  void _closeCharacter() => setState(() => _character = null);
+
   void _closeSources() => setState(() => _sourcesOpen = false);
 
-  void _openRelated(BangumiItem item) {
+  void _openRelated(BangumiItem item) async {
     final navigator = Navigator.of(context);
+    final window = remote;
+    if (window != null) {
+      final data = await window.call('related', {'id': item.id});
+      if (!mounted || data == null) return;
+      final child = infoWindowPage(data, window.send, () => navigator.pop());
+      navigator.push(MaterialPageRoute<void>(builder: (_) => child));
+      return;
+    }
     final page = InfoPage.playback(item, () => navigator.pop());
     navigator.push(MaterialPageRoute<void>(builder: (_) => page));
   }

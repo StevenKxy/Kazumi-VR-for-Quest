@@ -1,20 +1,49 @@
 import 'dart:async';
-import 'dart:ui' as ui;
-
-import 'package:flutter/gestures.dart';
+import 'dart:convert';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
-import 'package:kazumi/pages/video/quest_window.dart';
+import 'package:kazumi/services/platform/quest_theater.dart';
+import 'package:mobx/mobx.dart' show reaction, ReactionDisposer;
+
+typedef WindowData = Map<String, dynamic>;
+
+/// Main-isolate owner of a window. Never serialize a controller or a widget.
+class WindowBinding {
+  const WindowBinding(
+    this.kind,
+    this.snapshot,
+    this.action, {
+    this.changes,
+    this.cancel,
+  });
+
+  /// For self-contained pages only the route and optional arguments are needed.
+  factory WindowBinding.page(
+    QuestPanelKind kind, {
+    WindowData data = const {},
+    Future<Object?> Function(WindowData)? action,
+  }) => WindowBinding(kind, () => data, action ?? (_) async => null);
+  final QuestPanelKind kind;
+  final WindowData Function() snapshot;
+  final Future<Object?> Function(WindowData) action;
+  final Listenable? changes;
+  final VoidCallback? cancel;
+}
 
 enum QuestPanelKind {
-  episodes,
+  sources,
+  details,
   info,
   danmaku,
-  resolution,
-  source,
-  videoDetails,
+  danmakuSource,
+  sync,
   ambient,
+  resolution,
+  recenter,
+  character,
+  episodes,
 }
 
 /// Keep each page and its Navigator alive until its own close button or B.
@@ -28,23 +57,25 @@ class QuestPanelGroup extends StatefulWidget {
 class QuestPanelGroupState extends State<QuestPanelGroup> {
   final _windows = <QuestPanelKind, QuestSidePanel>{};
 
-  void open(
-    QuestPanelKind kind,
-    Widget Function(VoidCallback close) createPage,
-  ) {
-    if (_windows.containsKey(kind)) return;
+  void openPage(
+    QuestPanelKind kind, {
+    WindowData data = const {},
+    Future<Object?> Function(WindowData)? action,
+  }) => open(WindowBinding.page(kind, data: data, action: action));
+
+  void open(WindowBinding binding) {
+    final kind = binding.kind;
+    if (_windows.containsKey(kind)) {
+      binding.cancel?.call();
+      return;
+    }
     late final QuestSidePanel panel;
     void close() {
       if (!mounted || _windows[kind] != panel) return;
       setState(() => _windows.remove(kind));
     }
 
-    final page = createPage(close);
-    panel = QuestSidePanel(
-      key: UniqueKey(),
-      onClose: close,
-      builder: (_) => page,
-    );
+    panel = QuestSidePanel(key: UniqueKey(), binding: binding, onClose: close);
     setState(() => _windows[kind] = panel);
   }
 
@@ -53,19 +84,17 @@ class QuestPanelGroupState extends State<QuestPanelGroup> {
       Positioned.fill(child: Stack(children: _windows.values.toList()));
 }
 
-/// Keep the original tabs, their navigator and the playback route in one
-/// Flutter engine. Only the panel's pixels and local pointer events cross XR.
+/// Lifecycle handle only. The page and its Navigator live on the side engine.
 class QuestSidePanel extends StatefulWidget {
   const QuestSidePanel({
     super.key,
-    required this.builder,
+    required this.binding,
     required this.onClose,
   });
 
-  static bool contains(BuildContext context) =>
-      context.findAncestorWidgetOfExactType<QuestSidePanel>() != null;
+  static bool contains(BuildContext context) => QuestTheater.windowEngine;
 
-  final WidgetBuilder builder;
+  final WindowBinding binding;
   final VoidCallback onClose;
 
   @override
@@ -74,179 +103,165 @@ class QuestSidePanel extends StatefulWidget {
 
 class _QuestSidePanelState extends State<QuestSidePanel> {
   static const _channel = MethodChannel('com.kazumi.vr/side');
-  static const _size = Size(360, 480);
   static final _windows = <int, _QuestSidePanelState>{};
   static int _nextId = 0;
-  static int _nextPointer = 0;
 
-  static Future<void> _dispatch(MethodCall call) async {
+  static Future<dynamic> _dispatch(MethodCall call) async {
     final args = call.arguments;
     final id = args is List ? args.first : args;
-    await _windows[id]?._input(call);
+    final window = _windows[id];
+    if (window == null || window._closing) return;
+    if (call.method == 'action') {
+      final command = jsonDecode(args[1]) as WindowData;
+      if (command['op'] == 'image' || command['op'] == 'link') {
+        final raw = (command['url'] as String).trim();
+        final uri = Uri.tryParse(raw.startsWith('//') ? 'https:$raw' : raw);
+        if (uri == null ||
+            !uri.hasAuthority ||
+            uri.host.isEmpty ||
+            !const {'https', 'http'}.contains(uri.scheme))
+          return null;
+        if (command['op'] == 'link') return jsonEncode(await launchUrl(uri));
+        try {
+          final file = await CachedNetworkImageProvider.defaultCacheManager
+              .getSingleFile(uri.toString());
+          return jsonEncode(file.path);
+        } catch (_) {
+          return null;
+        }
+      }
+      if (command['op'] == 'close') {
+        window._dismiss();
+        return;
+      }
+      return jsonEncode(await window._binding.action(command));
+    } else if (call.method == 'dismiss') {
+      window._dismiss();
+    }
   }
 
   final _id = ++_nextId;
-  late final _frames = BasicMessageChannel<ByteData>(
-    'com.kazumi.vr/side/frame/$_id',
-    const BinaryCodec(),
-  );
-  late final Future<void> _opened;
-  final _key = GlobalKey();
-  final _navigator = GlobalKey<NavigatorState>();
-  double _aspectRatio = 0.75;
-  int _inFlight = 0;
-  int _sequence = 0;
-  int _submitted = 0;
-  bool _scheduled = false;
-  bool _dirty = false;
-  BoxHitTestResult? _hit;
-  Offset _position = Offset.zero;
-  int _pointer = 0;
+  late final WindowBinding _binding;
+  bool _closing = false;
 
-  RenderRepaintBoundary? get _boundary =>
-      _key.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+  void _dismiss() {
+    if (!mounted || _closing) return;
+    _closing = true;
+    widget.onClose();
+  }
 
   @override
   void initState() {
     super.initState();
+    _binding = widget.binding;
     if (_windows.isEmpty) _channel.setMethodCallHandler(_dispatch);
     _windows[_id] = this;
-    _opened = _channel.invokeMethod<void>('open', _id);
+    scheduleMicrotask(_open);
   }
 
-  // A retained panel costs nothing while the video behind it keeps playing.
-  // Coalesce paints while a readback or platform transfer is in progress.
-  void _scheduleCapture() {
+  ReactionDisposer? _stop;
+  late ThemeData _theme;
+  String? _last;
+  bool _pending = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _theme = Theme.of(context);
+    _changed();
+  }
+
+  String _state() {
+    final c = _theme.colorScheme;
+    return jsonEncode({
+      ..._binding.snapshot(),
+      'kind': _binding.kind.name,
+      'dark': c.brightness == Brightness.dark,
+      'font': _theme.textTheme.bodyMedium?.fontFamily,
+      'colors': [
+        c.primary,
+        c.onPrimary,
+        c.primaryContainer,
+        c.onPrimaryContainer,
+        c.secondary,
+        c.onSecondary,
+        c.secondaryContainer,
+        c.onSecondaryContainer,
+        c.tertiary,
+        c.onTertiary,
+        c.tertiaryContainer,
+        c.onTertiaryContainer,
+        c.surface,
+        c.onSurface,
+        c.onSurfaceVariant,
+        c.surfaceContainerLowest,
+        c.surfaceContainerLow,
+        c.surfaceContainer,
+        c.surfaceContainerHigh,
+        c.surfaceContainerHighest,
+        c.outline,
+        c.outlineVariant,
+        c.error,
+        c.onError,
+        c.errorContainer,
+        c.onErrorContainer,
+        c.inverseSurface,
+        c.onInverseSurface,
+        c.inversePrimary,
+      ].map((v) => v.toARGB32()).toList(),
+    });
+  }
+
+  Future<void> _open() async {
     if (!mounted) return;
-    _dirty = true;
-    if (_scheduled || _inFlight >= 2) return;
-    _scheduled = true;
-    scheduleMicrotask(_capture);
-  }
-
-  // Enqueue rasterization and readback together. At most two frames can
-  // be live, including the single platform send. Drop stale completions.
-  Future<void> _transfer = Future<void>.value();
-
-  Future<void> _capture() async {
-    _scheduled = false;
-    _dirty = false;
-    _inFlight++;
-    final sequence = ++_sequence;
     try {
-      final boundary = _boundary;
-      if (!mounted || boundary == null || !boundary.attached) return;
-      final image = boundary.toImageSync(pixelRatio: 2.0);
-      final ByteData? pixels;
-      try {
-        pixels = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-      } finally {
-        image.dispose();
+      _last = _state();
+      final ok = await _channel.invokeMethod<bool>('openDirect', {
+        'id': _id,
+        'state': _last,
+        'kind': _binding.kind.name,
+      });
+      if (!mounted || _closing) return;
+      if (ok != true) {
+        _dismiss();
+        return;
       }
-      await _opened;
-      if (!mounted || pixels == null) return;
-      await _transfer;
-      if (!mounted || sequence <= _submitted) return;
-      _submitted = sequence;
-      _transfer = _frames.send(pixels).then<void>((_) {});
-      await _transfer;
-    } finally {
-      _inFlight--;
-      if (_dirty) _scheduleCapture();
+      _binding.changes?.addListener(_changed);
+      _stop = reaction(
+        (_) => _state(),
+        _send,
+        fireImmediately: true,
+        delay: 32,
+      );
+    } catch (error) {
+      debugPrint(
+        'Window ${_binding.kind.name} failed to open (${error.runtimeType})',
+      );
+      _dismiss();
     }
   }
 
-  Future<void> _input(MethodCall call) async {
-    if (call.method == 'layout' && mounted) {
-      setState(() => _aspectRatio = (call.arguments as List)[1] as double);
-      return;
-    }
-    if (call.method == 'dismiss') {
-      widget.onClose();
-      return;
-    }
-    if (call.method == 'back' && call.arguments == _id) {
-      final handled = await _navigator.currentState?.maybePop() ?? false;
-      if (mounted && !handled) widget.onClose();
-      return;
-    }
-    if (!mounted || call.method != 'pointer') return;
-    final args = call.arguments as List;
-    if (args[0] != _id) return;
-    final action = args[1] as int;
-    final boundary = _boundary;
-    if (boundary == null || !boundary.attached || !boundary.hasSize) {
-      _cancel();
-      return;
-    }
-    // The texture is local to the panel. Sliders also use globalToLocal,
-    // so the event and the hit test must include the main window's transform.
-    final local = Offset(args[2] * _size.width, args[3] * _size.height);
-    final position = boundary.localToGlobal(local);
-    final time = Duration(milliseconds: args[4] as int);
-    final binding = GestureBinding.instance;
-    if (action == 0) {
-      _cancel();
-      final result = BoxHitTestResult();
-      final hit = result.addWithPaintTransform(
-        transform: boundary.getTransformTo(null),
-        position: position,
-        hitTest: (result, point) => boundary.hitTest(result, position: point),
-      );
-      if (!hit) return;
-      result.add(HitTestEntry(binding));
-      _hit = result;
-      _pointer = --_nextPointer;
-      binding.dispatchEvent(
-        PointerDownEvent(
-          timeStamp: time,
-          pointer: _pointer,
-          position: position,
-          buttons: kPrimaryButton,
-        ),
-        result,
-      );
-    } else if (_hit != null) {
-      if (action == 2) {
-        binding.dispatchEvent(
-          PointerMoveEvent(
-            timeStamp: time,
-            pointer: _pointer,
-            position: position,
-            delta: position - _position,
-            buttons: kPrimaryButton,
-          ),
-          _hit,
-        );
-      } else if (action == 1) {
-        binding.dispatchEvent(
-          PointerUpEvent(
-            timeStamp: time,
-            pointer: _pointer,
-            position: position,
-          ),
-          _hit,
-        );
-        _hit = null;
-      } else {
-        _cancel();
-      }
-    }
-    _position = position;
+  void _changed() {
+    if (_pending || _stop == null) return;
+    _pending = true;
+    scheduleMicrotask(() {
+      _pending = false;
+      if (!_closing && mounted) _send(_state());
+    });
   }
 
-  void _cancel() {
-    if (_hit == null) return;
-    GestureBinding.instance.dispatchEvent(
-      PointerCancelEvent(pointer: _pointer, position: _position),
-      _hit,
-    );
-    _hit = null;
+  void _send(String data) {
+    if (data == _last || _closing || !mounted) return;
+    _last = data;
+    unawaited(_channel.invokeMethod<void>('sync', {'id': _id, 'state': data}));
   }
 
   @override
   void dispose() {
-    _cancel();
+    _closing = true;
+    _stop?.call();
+    _binding.changes?.removeListener(_changed);
+    _binding.cancel?.call();
     _windows.remove(_id);
     if (_windows.isEmpty) _channel.setMethodCallHandler(null);
     unawaited(_channel.invokeMethod<void>('close', _id));
@@ -254,87 +269,5 @@ class _QuestSidePanelState extends State<QuestSidePanel> {
   }
 
   @override
-  Widget build(BuildContext context) => Positioned(
-    left: 0,
-    top: 0,
-    width: _size.width,
-    height: _size.height,
-    child: ExcludeSemantics(
-      child: ClipRect(
-        clipper: const _HideOnMainScreen(),
-        child: _PanelBoundary(
-          key: _key,
-          onPaint: _scheduleCapture,
-          child: QuestWindow(
-            aspectRatio: _aspectRatio,
-            contentScale: .875,
-            child: Material(
-              child: Navigator(
-                key: _navigator,
-                requestFocus: false,
-                onGenerateRoute: (_) =>
-                    MaterialPageRoute(builder: widget.builder),
-              ),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-// Clip outside the repaint boundary so the player never displays the side page.
-class _HideOnMainScreen extends CustomClipper<Rect> {
-  const _HideOnMainScreen();
-  @override
-  Rect getClip(Size size) => Rect.zero;
-  @override
-  bool shouldReclip(_HideOnMainScreen oldClipper) => false;
-}
-
-// Listen at the layer boundary so a nested list, image or animated tab can
-// update independently without forcing the entire side page to repaint.
-class _PanelBoundary extends SingleChildRenderObjectWidget {
-  const _PanelBoundary({
-    super.key,
-    required this.onPaint,
-    required super.child,
-  });
-
-  final VoidCallback onPaint;
-
-  @override
-  RenderRepaintBoundary createRenderObject(BuildContext context) =>
-      _PanelRenderBox(onPaint);
-}
-
-class _PanelRenderBox extends RenderRepaintBoundary {
-  _PanelRenderBox(this.onPaint);
-  final VoidCallback onPaint;
-
-  @override
-  OffsetLayer updateCompositedLayer({required OffsetLayer? oldLayer}) =>
-      oldLayer ?? _PanelLayer(onPaint);
-}
-
-class _PanelLayer extends OffsetLayer {
-  _PanelLayer(this.onPaint);
-  final VoidCallback onPaint;
-  bool _reading = false;
-
-  @override
-  void addToScene(ui.SceneBuilder builder) {
-    super.addToScene(builder);
-    if (!_reading) onPaint();
-  }
-
-  @override
-  ui.Image toImageSync(Rect bounds, {double pixelRatio = 1.0}) {
-    _reading = true;
-    try {
-      return super.toImageSync(bounds, pixelRatio: pixelRatio);
-    } finally {
-      _reading = false;
-    }
-  }
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }

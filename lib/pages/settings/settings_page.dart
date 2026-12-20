@@ -64,16 +64,10 @@ List<_SettingsGroup> get _settingsGroups => [
       if (QuestTheater.enabled)
         const _SettingsCategory(
           label: '手柄设置',
-          description: '扳机阈值、按键震动、移动平滑度与摇杆校正',
+          description: '操作指南、扳机阈值、按键震动、移动平滑度与摇杆校正',
           icon: Icons.tune_rounded,
           path: '/settings/quest-input',
         ),
-      _SettingsCategory(
-        label: '手柄控制指南',
-        description: '手柄操作、荧幕调整与空间观影',
-        icon: Icons.sports_esports_rounded,
-        path: '/settings/controls',
-      ),
     ],
   ),
   _SettingsGroup(
@@ -157,6 +151,7 @@ String _categoryPath(String location) {
   if (location == '/settings') {
     return '/settings/player';
   }
+  if (_isWithinPath(location, '/settings/controls')) return '/settings/quest-input';
   if (_isWithinPath(location, '/settings/bangumi') ||
       _isWithinPath(location, '/settings/webdav')) {
     return '/settings/sync';

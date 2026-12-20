@@ -36,6 +36,9 @@ class InfoTabView extends StatefulWidget {
     required this.loadStaff,
     required this.loadRelations,
     this.onRelated,
+    this.lookupYear,
+    this.searchTag,
+    this.onCharacter,
     required this.bangumiItem,
     this.interest,
     required this.commentsList,
@@ -63,6 +66,9 @@ class InfoTabView extends StatefulWidget {
   final Future<void> Function() loadCharacters;
   final Future<void> Function() loadStaff;
   final Future<void> Function() loadRelations;
+  final Future<String?> Function(int)? lookupYear;
+  final ValueChanged<String>? searchTag;
+  final ValueChanged<CharacterItem>? onCharacter;
   final ValueChanged<BangumiItem>? onRelated;
   final BangumiItem bangumiItem;
   final BangumiInterest? interest;
@@ -86,6 +92,7 @@ class _InfoTabViewState extends State<InfoTabView> {
     if (relation.year != null) return null;
     final id = relation.bangumiItem.id;
     return _years.putIfAbsent(id, () async {
+      if(widget.lookupYear != null) return widget.lookupYear!(id);
       final item = await BangumiApi.getBangumiInfoByID(id);
       return BangumiRelation.yearOf(item?.airDate ?? '');
     });
@@ -187,7 +194,7 @@ class _InfoTabViewState extends State<InfoTabView> {
                     onPressed: () {
                       final tagName = Uri.encodeComponent(
                           widget.bangumiItem.tags[index].name);
-                      context.pushNamed('/search/$tagName');
+                      if(widget.searchTag!=null){widget.searchTag!(tagName);}else{context.pushNamed('/search/$tagName');}
                     },
                   );
                 }).toList(),
@@ -433,6 +440,7 @@ class _InfoTabViewState extends State<InfoTabView> {
                               : MediaQuery.sizeOf(context).width - 32,
                           child: CharacterCard(
                             characterItem: widget.characterList[index],
+                            onOpen: widget.onCharacter,
                           ),
                         ),
                       ),

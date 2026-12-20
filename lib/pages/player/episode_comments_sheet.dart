@@ -19,11 +19,30 @@ class EpisodeCommentsSheet extends StatefulWidget {
     required this.episode,
     required this.selection,
     this.independent = false,
-  });
+    this.loadList,
+    this.loadThread,
+  }) : loadCharacterComments = null;
 
-  final VideoPageController videoPageController;
+  EpisodeCommentsSheet.character({
+    required int characterId,
+    required Future<List<EpisodeCommentItem>> Function() loadComments,
+  }) : loadCharacterComments = loadComments,
+       independent = true,
+       videoPageController = null,
+       selection = null,
+       episode = 0,
+       loadList = null,
+       loadThread = null,
+       super(key: ValueKey('character-comments-$characterId'));
+
+  final Future<List<EpisodeCommentItem>> Function()? loadCharacterComments;
+
+  final VideoPageController? videoPageController;
+  final Future<List<EpisodeInfo>> Function()? loadList;
+  final Future<(EpisodeInfo, List<EpisodeCommentItem>)?> Function(int)?
+  loadThread;
   final int episode;
-  final VideoEpisodeSelection selection;
+  final VideoEpisodeSelection? selection;
   final bool independent;
 
   @override
@@ -32,7 +51,7 @@ class EpisodeCommentsSheet extends StatefulWidget {
 
 class _EpisodeCommentsSheetState extends State<EpisodeCommentsSheet>
     with KazumiDialogOwner {
-  VideoPageController get _controller => widget.videoPageController;
+  VideoPageController get _controller => widget.videoPageController!;
   late int _selectedEpisode;
   bool _isLoading = false;
   bool _hasError = false;
@@ -85,7 +104,7 @@ class _EpisodeCommentsSheetState extends State<EpisodeCommentsSheet>
     _isLoading = widget.independent
         ? !_commentsByEpisode.containsKey(_selectedEpisode)
         : _controller.commentsEpisode != _selectedEpisode ||
-            _controller.episodeCommentsList.isEmpty;
+              _controller.episodeCommentsList.isEmpty;
     if (_isLoading) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && version == _requestVersion) {
@@ -96,8 +115,9 @@ class _EpisodeCommentsSheetState extends State<EpisodeCommentsSheet>
   }
 
   Future<List<EpisodeInfo>> _loadEpisodesList() async {
-    final list =
-        await BangumiApi.getBangumiEpisodesByID(_controller.bangumiItem.id);
+    final list = widget.loadList != null
+        ? await widget.loadList!()
+        : await BangumiApi.getBangumiEpisodesByID(_controller.bangumiItem.id);
     if (mounted) {
       for (var index = 0; index < list.length; index++) {
         _rememberEpisodeInfo(index + 1, list[index]);
@@ -116,17 +136,22 @@ class _EpisodeCommentsSheetState extends State<EpisodeCommentsSheet>
       if (widget.independent) {
         _request?.cancel();
         _request = CancelToken();
-        final result = await fetchEpisodeComments(
-          _controller.bangumiItem.id,
-          _selectedEpisode,
-          isCurrent: () => mounted && version == _requestVersion,
-          cancelToken: _request,
-        );
+        final loadCharacter = widget.loadCharacterComments;
+        final result = loadCharacter != null
+            ? (null, await loadCharacter())
+            : widget.loadThread != null
+            ? await widget.loadThread!(_selectedEpisode)
+            : await fetchEpisodeComments(
+                _controller.bangumiItem.id,
+                _selectedEpisode,
+                isCurrent: () => mounted && version == _requestVersion,
+                cancelToken: _request,
+              );
         if (!mounted || version != _requestVersion || result == null) return;
         final (info, comments) = result;
         sortEpisodeComments(comments, _ascending);
         setState(() {
-          _rememberEpisodeInfo(_selectedEpisode, info);
+          if (info != null) _rememberEpisodeInfo(_selectedEpisode, info);
           _commentsByEpisode[_selectedEpisode] = comments;
           _isLoading = false;
         });
@@ -202,26 +227,30 @@ class _EpisodeCommentsSheetState extends State<EpisodeCommentsSheet>
             sortEpisodeComments(comments, _ascending);
           }
         }),
-        onSelectEpisode: _showEpisodeSelection,
+        onSelectEpisode: widget.loadCharacterComments == null
+            ? _showEpisodeSelection
+            : null,
         onRefresh: _loadComments,
       );
     }
-    return Observer(builder: (context) {
-      final matchesEpisode = _controller.commentsEpisode == _selectedEpisode;
-      final comments = _controller.episodeCommentsList.toList();
-      return EpisodeCommentsView(
-        episode: _selectedEpisode,
-        episodeInfo: matchesEpisode && _controller.episodeInfo.id != 0
-            ? _controller.episodeInfo
-            : _episodeInfoByIndex[_selectedEpisode],
-        comments: matchesEpisode ? comments : const [],
-        isLoading: _isLoading,
-        hasError: _hasError,
-        isAscending: _controller.isCommentsAscending,
-        onToggleSort: _controller.toggleSortOrder,
-        onSelectEpisode: _showEpisodeSelection,
-        onRefresh: _loadComments,
-      );
-    });
+    return Observer(
+      builder: (context) {
+        final matchesEpisode = _controller.commentsEpisode == _selectedEpisode;
+        final comments = _controller.episodeCommentsList.toList();
+        return EpisodeCommentsView(
+          episode: _selectedEpisode,
+          episodeInfo: matchesEpisode && _controller.episodeInfo.id != 0
+              ? _controller.episodeInfo
+              : _episodeInfoByIndex[_selectedEpisode],
+          comments: matchesEpisode ? comments : const [],
+          isLoading: _isLoading,
+          hasError: _hasError,
+          isAscending: _controller.isCommentsAscending,
+          onToggleSort: _controller.toggleSortOrder,
+          onSelectEpisode: _showEpisodeSelection,
+          onRefresh: _loadComments,
+        );
+      },
+    );
   }
 }

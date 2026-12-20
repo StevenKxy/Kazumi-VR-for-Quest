@@ -13,6 +13,7 @@ class UpdateSettingsPage extends StatefulWidget {
 
 class _UpdateSettingsPageState extends State<UpdateSettingsPage> {
   bool _auto = GStorage.getSetting(SettingsKeys.autoQuestUpdates);
+  bool _beta = GStorage.getSetting(SettingsKeys.includeQuestBeta);
   bool _pluginUpdate = GStorage.getSetting(
     SettingsKeys.checkPluginUpdateOnStartup,
   );
@@ -44,6 +45,21 @@ class _UpdateSettingsPageState extends State<UpdateSettingsPage> {
                   SettingsKeys.checkPluginUpdateOnStartup,
                   _pluginUpdate,
                 );
+              },
+            ),
+          ],
+        ),
+        SettingsSection(
+          title: const Text('应用更新渠道'),
+          tiles: [
+            SettingsTile.switchTile(
+              leading: Icons.science_outlined,
+              title: const Text('检查测试版更新'),
+              description: const Text('测试版会有更频繁的更新和新功能实验，但是稳定性难以保证。'),
+              initialValue: _beta,
+              onToggle: (value) {
+                setState(() => _beta = value ?? !_beta);
+                GStorage.putSetting(SettingsKeys.includeQuestBeta, _beta);
               },
             ),
           ],

@@ -10,6 +10,59 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class QuestInputTest {
+    @Test fun briefRayDriftDoesNotBecomeADragAndRealDragsStayFree() {
+        val tap = MainTapAnchor()
+        assertTrue(tap.hold(45f/1920, 12f/1080, 70))
+        assertTrue(tap.hold(0f, 50f/1080, 140))
+        assertFalse(tap.hold(40f/1920, 40f/1080, 145))
+        assertFalse(tap.hold(0f, 0f, 150))
+        assertFalse(MainTapAnchor().hold(0f, .001f, 170))
+        assertFalse(MainTapAnchor().hold(.05f, 0f, 12))
+    }
+
+    @Test fun missingAxesDoNotSwallowClicksAfterWindowLaunch() {
+        val trigger = TriggerInput()
+        val tuning = ControllerTuning()
+        trigger.sample(.8f, 100L, tuning)
+        assertTrue(trigger.update(true, true, 105L))
+        assertFalse(trigger.update(true, false, 500L))
+        assertTrue(trigger.down)
+        assertTrue(trigger.update(false, true, 501L))
+        assertFalse(trigger.down)
+        assertTrue(trigger.update(true, true, 650L))
+        trigger.sample(.9f, 656L, tuning)
+        assertFalse(trigger.update(true, false, 660L))
+        trigger.sample(0f, 700L, tuning)
+        assertTrue(trigger.update(false, true, 704L))
+        assertFalse(trigger.down)
+    }
+
+    @Test fun changingDisplayDropsIdleSampleAndPreservesAnActiveDrag() {
+        val trigger = TriggerInput()
+        trigger.sample(.02f, 100L, ControllerTuning())
+        trigger.displayChanged()
+        assertTrue(trigger.update(true, true, 101L))
+        trigger.displayChanged()
+        assertFalse(trigger.update(true, false, 103L))
+        assertTrue(trigger.update(false, true, 104L))
+        assertFalse(trigger.down)
+    }
+
+    @Test fun freshPressureStillRespectsThresholdAndHysteresis() {
+        val trigger = TriggerInput()
+        val tuning = ControllerTuning(threshold = 80)
+        trigger.sample(.6f, 100L, tuning)
+        assertFalse(trigger.update(true, true, 104L))
+        trigger.sample(.9f, 110L, tuning)
+        assertTrue(trigger.update(true, false, 114L))
+        trigger.sample(.6f, 120L, tuning)
+        assertFalse(trigger.update(false, true, 124L))
+        assertTrue(trigger.down)
+        trigger.sample(.2f, 130L, tuning)
+        assertTrue(trigger.update(false, false, 134L))
+        assertFalse(trigger.down)
+    }
+
     @Test fun lockedCornerKeepsOppositePointAndVideoShape() {
         val start = ScreenFrame(Pose(Vector3(0f, 0f, 2f)), 2f, 1f)
         for (ratio in listOf(4f / 3f, 9f / 16f, 2.35f)) {
@@ -36,6 +89,42 @@ class QuestInputTest {
         }
     }
 
+    @Test fun selectableSeatsKeepOnlyTheRoundedBackrest() {
+        for (row in CinemaLayout.selectableRows) {
+            val mesh = CinemaHall.centreBackrest(row).buffers()
+            assertEquals(32, mesh.colors.size)
+            assertEquals(28, mesh.indices.size / 3)
+            assertEquals(8, mesh.colors.indices.count { mesh.normals[it*3+2] > .99f })
+            assertEquals(8, mesh.colors.indices.count { mesh.normals[it*3+2] < -.99f })
+        }
+    }
+
+    @Test fun banksRetainOneRoundedBackrestPerFixedSeat() {
+        for (bank in CinemaLayout.banks) {
+            val data = CinemaHall.seating(bank).buffers()
+            val fixed = bank.count() * CinemaLayout.rowCount -
+                (if (0 in bank) CinemaLayout.selectableRows.count() else 0)
+            assertEquals(fixed * 16, data.colors.indices.count {
+                val x = kotlin.math.abs(data.normals[3 * it])
+                x > 0.01f && x < .99f
+            })
+            assertTrue(data.indices.all { it in data.colors.indices })
+        }
+    }
+
+    @Test fun roundedCapsRequireFullCoverageAndKeepBothSideRings() {
+        fun pair(offset: Float): CinemaGeometry.Buffers {
+            val mesh = CinemaGeometry()
+            mesh.box(0f, 0f, 0f, 2f, 2f, 1f, -1, rounded = true)
+            mesh.box(offset, 0f, .6f, 1f, 1f, .4f, -1, rounded = true)
+            return mesh.buffers()
+        }
+        assertEquals(56, pair(0f).colors.size)
+        assertEquals(50, pair(0f).indices.size / 3)
+        assertEquals(64, pair(.6f).colors.size)
+        assertEquals(56, pair(.6f).indices.size / 3)
+    }
+
     @Test fun hallUsesNonDegenerateTextureCoordinatesAndFitsTheMobileMeshBudget() {
         val room = CinemaGeometry()
         val lights = CinemaGeometry()
@@ -46,7 +135,16 @@ class QuestInputTest {
             val data = geometry.buffers()
             assertTrue(data.colors.size in 1..65535)
             assertTrue(data.uv.all { it in 0f..1f })
+            data.orientForSpatial()
+            fun vector(values: FloatArray, index: Int): Vector3 {
+                val p = data.indices[index] * 3
+                return Vector3(values[p], values[p + 1], values[p + 2])
+            }
             for (i in data.indices.indices step 3) {
+                val origin = vector(data.positions, i)
+                val front = (vector(data.positions, i + 2) - origin)
+                    .cross(vector(data.positions, i + 1) - origin)
+                for (j in i..i+2) assertTrue(front.dot(vector(data.normals, j)) > 0f)
                 val a = data.indices[i] * 2
                 val b = data.indices[i + 1] * 2
                 val c = data.indices[i + 2] * 2
@@ -70,16 +168,30 @@ class QuestInputTest {
         val axis = Quaternion.lookRotation((screen.pose.t - viewer).normalize(), screen.pose.up())
         val local = Pose(viewer, axis).inverse()
         val windows = (0..2).map { CinemaLayout.popup(screen, viewer, it) }
-        for (window in windows) {
+        for ((slot, window) in windows.withIndex()) {
             val point = local * window.pose.t
             assertTrue(point.y < 0f)
-            assertEquals(CinemaLayout.popupDistance, (window.pose.t - viewer).length(), .0001f)
+            val yaw = listOf(0f,-24f,24f)[slot]
+            val expected = axis * Quaternion.fromEuler(0f, yaw, 0f) * Quaternion.fromEuler(36f, 0f, 0f)
+            assertEquals(expected, window.pose.q)
+            val offset = Pose(viewer, expected).inverse() * window.pose.t
+            assertEquals(listOf(0f,-.09f,.09f)[slot],offset.x,.0001f)
+            assertEquals(0f,offset.y,.0001f)
+            assertEquals(CinemaLayout.popupDistance,offset.z,.0001f)
             assertEquals(.28f, window.width, .0001f)
             assertEquals(.75f, window.aspect, .0001f)
             assertEquals(1f, window.gripScale(1f), .0001f)
             assertEquals(window.width, window.resize(1 to 1, Vector3(0f)).width, .0001f)
             assertEquals(1f, window.copy(width = .222f).gripScale(1f), .0001f)
         }
+        val bounds = windows.map { window ->
+            val slopes = listOf(-.5f, .5f).flatMap { x -> listOf(-.5f, .5f).map { y ->
+                val corner = local * (window.pose * Vector3(window.width * x, window.height * y, 0f))
+                corner.x / corner.z
+            } }
+            slopes.min() to slopes.max()
+        }
+        assertTrue(bounds[1].second < bounds[0].first && bounds[0].second < bounds[2].first)
         assertEquals(0f, (local * windows[0].pose.t).x, .0001f)
         assertTrue((local * windows[1].pose.t).x < 0f)
         assertTrue((local * windows[2].pose.t).x > 0f)
@@ -225,10 +337,22 @@ class QuestInputTest {
         assertTrue(lights.dimmed)
     }
 
+    @Test fun fullyCoveredContactsAreRemovedButPartialContactsRemain() {
+        val pair = CinemaGeometry()
+        pair.box(0f, 0f, 0f, 2f, 2f, 2f, -1)
+        pair.box(2f, 0f, 0f, 2f, 2f, 2f, -1)
+        assertEquals(40, pair.buffers().colors.size)
+        val partial = CinemaGeometry()
+        partial.box(0f, 0f, 0f, 2f, 2f, 2f, -1)
+        partial.box(2f, .5f, 0f, 2f, 2f, 2f, -1)
+        assertEquals(48, partial.buffers().colors.size)
+    }
+
     @Test fun cinemaMeshWindingFacesInsideRoomAndOutsideSeats() {
-        for (inside in listOf(false, true)) {
+        for (inside in listOf(false, true)) for (rounded in listOf(false, true)) {
+            if (inside && rounded) continue
             val geometry = CinemaGeometry()
-            geometry.box(0f, 0f, 0f, 2f, 4f, 6f, -1, inside = inside)
+            geometry.box(0f, 0f, 0f, 2f, 4f, 6f, -1, inside = inside, rounded = rounded)
             val data = geometry.buffers()
             fun vector(values: FloatArray, index: Int): Vector3 {
                 val base = data.indices[index] * 3
@@ -239,7 +363,7 @@ class QuestInputTest {
                 val b = vector(data.positions, i + 1)
                 val c = vector(data.positions, i + 2)
                 val normal = (b - a).cross(c - a).normalize()
-                assertEquals(0f, (normal - vector(data.normals, i)).length(), .0001f)
+                for (j in i..i+2) assertTrue(normal.dot(vector(data.normals, j)) > 0f)
                 assertEquals(inside, normal.dot(a) < 0f)
             }
         }
@@ -306,6 +430,13 @@ class QuestInputTest {
             assertFalse(shortcut.update(keys))
             shortcut.endFrame(0)
         }
+    }
+
+    @Test fun recenterKeepsPitchedAndRolledHeadsetAxes() {
+        val head = Pose(Vector3(.2f, 1.4f, .4f), Quaternion.fromEuler(-76f, 37f, 50f))
+        val screen = Recenter(2.4f, 0f, 0f).pose(head)
+        assertEquals(0f, (screen.t - head.t - head.forward() * 2.4f).length(), .0001f)
+        assertEquals(0f, (screen.up() - head.up()).length(), .0001f)
     }
 
     @Test fun recenterUsesEyeLevelAndClockwiseRollAroundTheViewingAxis() {

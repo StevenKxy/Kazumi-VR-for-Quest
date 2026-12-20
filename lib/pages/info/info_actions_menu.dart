@@ -13,7 +13,8 @@ import 'package:saver_gallery/saver_gallery.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class InfoActionsMenu extends StatefulWidget {
-  const InfoActionsMenu({super.key, required this.bangumiItem});
+  const InfoActionsMenu({super.key, required this.bangumiItem, this.remote});
+  final Future<dynamic> Function(String)? remote;
 
   final BangumiItem bangumiItem;
 
@@ -44,6 +45,10 @@ class _InfoActionsMenuState extends State<InfoActionsMenu> {
 
   Future<void> _openExternally() async {
     try {
+      if (widget.remote != null) {
+        if (await widget.remote!('external') != true) _notify('无法打开浏览器');
+        return;
+      }
       if (await launchUrl(
         Uri.https('bangumi.tv', '/subject/${widget.bangumiItem.id}'),
         mode: LaunchMode.externalApplication,
@@ -69,6 +74,12 @@ class _InfoActionsMenuState extends State<InfoActionsMenu> {
     final fileName = _coverFileName(_title, item.id);
     setState(() => _savingCover = true);
     try {
+      if (widget.remote != null) {
+        _notify(
+          await widget.remote!('cover') == true ? '已保存到相册' : '封面保存失败，请重试',
+        );
+        return;
+      }
       final bytes = await _loadCoverPng(imageUrl);
       if (!mounted) return;
 
@@ -114,10 +125,7 @@ class _InfoActionsMenuState extends State<InfoActionsMenu> {
           onPressed: _title.trim().isEmpty ? null : _copyTitle,
           label: '复制标题',
         ),
-        KazumiMenuItem(
-          onPressed: _openExternally,
-          label: '外部打开',
-        ),
+        KazumiMenuItem(onPressed: _openExternally, label: '外部打开'),
       ],
       builder: (context, toggle) => IconButton(
         tooltip: '更多操作',
@@ -157,4 +165,20 @@ Future<Uint8List> _loadCoverPng(String imageUrl) async {
   } finally {
     codec.dispose();
   }
+}
+
+Future<bool> saveWindowCover(BangumiItem item) async {
+  final url = ['large', 'common', 'medium', 'small', 'grid']
+      .map((s) => item.images[s]?.trim() ?? '')
+      .firstWhere((s) => s.isNotEmpty, orElse: () => '');
+  if (url.isEmpty) return false;
+  final result = await SaverGallery.saveImage(
+    await _loadCoverPng(url),
+    fileName: _coverFileName(
+      item.nameCn.isEmpty ? item.name : item.nameCn,
+      item.id,
+    ),
+    skipIfExists: false,
+  );
+  return result.isSuccess;
 }

@@ -17,14 +17,20 @@ class QuestRelease {
     r'^[vV]?(\d+\.\d+\.\d+)(?:\+[\w.-]+)?$',
   ).firstMatch(value.trim())?.group(1);
 
+  static final _version = RegExp(
+    r'^(?:pre\s*|[vV])?(\d+\.\d+\.\d+)(-beta)?(?:-dev)?(?:\+[\w.-]+)?$',
+  );
+  static final _betaTag = RegExp(r'^[vV]?\d+\.\d+\.\d+-beta$');
+  bool get beta => repo == QuestUpdates.vr && _betaTag.hasMatch(tag);
+
   bool newerThan(String current) {
-    final next = stable(tag);
-    final local = RegExp(
-      r'^(?:pre\s*|[vV])?(\d+\.\d+\.\d+)',
-    ).firstMatch(current)?.group(1);
-    if (next == null || local == null) return false;
-    return needUpdate(local, next) ||
-        (current.startsWith('pre') && local == next);
+    final next = beta ? _version.firstMatch(tag)?.group(1) : stable(tag);
+    final match = _version.firstMatch(current.trim());
+    if (next == null || match == null) return false;
+    final local = match.group(1)!;
+    if (next != local) return needUpdate(local, next);
+    // Same numeric build: a stable release supersedes its beta.
+    return !beta && (match.group(2) != null || current.startsWith('pre'));
   }
 }
 
@@ -34,11 +40,15 @@ class QuestUpdates {
   static bool _started = false;
   static int _generation = 0;
 
-  static Future<QuestRelease?> fetch(http.Client client, String repo) async {
+  static Future<QuestRelease?> fetch(
+    http.Client client,
+    String repo, {
+    bool includeBeta = false,
+  }) async {
     final response = await client
         .get(
           Uri.https('api.github.com', '/repos/$repo/releases', {
-            'per_page': '30',
+            'per_page': '100',
           }),
           headers: {
             'User-Agent': 'Kazumi-VR',
@@ -53,14 +63,20 @@ class QuestUpdates {
       throw const FormatException('无法读取 GitHub 发布记录。');
     QuestRelease? best;
     for (final release in jsonDecode(utf8.decode(response.bodyBytes)) as List) {
-      if (release['draft'] != false || release['prerelease'] != false) continue;
-      final tag = release['tag_name'] as String;
-      if (QuestRelease.stable(tag) == null) continue;
+      if (release['draft'] != false) continue;
+      final tag = release['tag_name'];
+      if (tag is! String) continue;
       final candidate = QuestRelease(
         repo,
         tag,
         (release['body'] as String? ?? '').trim(),
       );
+      if (candidate.beta) {
+        if (!includeBeta) continue;
+      } else if (release['prerelease'] != false ||
+          QuestRelease.stable(tag) == null) {
+        continue;
+      }
       if (best == null || candidate.newerThan(best.tag)) best = candidate;
     }
     return best;
@@ -74,9 +90,10 @@ class QuestUpdates {
   static Future<QuestRelease?> lookup(
     http.Client client,
     String previous, {
+    bool includeBeta = false,
     bool Function()? active,
   }) async {
-    final own = await fetch(client, vr);
+    final own = await fetch(client, vr, includeBeta: includeBeta);
     if (own?.newerThan(ApiEndpoints.version) == true) return own;
     if (active?.call() == false) return null;
     final upstream = await fetch(client, original);
@@ -89,7 +106,12 @@ class QuestUpdates {
     if (!enabled() || (!manual && _started)) return;
     _started = true;
     final ticket = ++_generation;
-    bool active() => ticket == _generation && context.mounted && enabled();
+    final includeBeta = GStorage.getSetting(SettingsKeys.includeQuestBeta);
+    bool active() =>
+        ticket == _generation &&
+        context.mounted &&
+        enabled() &&
+        includeBeta == GStorage.getSetting(SettingsKeys.includeQuestBeta);
     final stored = GStorage.getSetting(SettingsKeys.lastUpstream);
     final previous = baseline(
       stored.isEmpty
@@ -106,6 +128,7 @@ class QuestUpdates {
         return await lookup(
           client,
           manual ? ApiEndpoints.upstreamVersion : previous,
+          includeBeta: includeBeta,
           active: active,
         );
       } on TimeoutException {
@@ -135,16 +158,28 @@ class QuestUpdates {
     if (release == null) {
       if (manual)
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(failure ?? 'Kazumi VR 和原版 Kazumi 均无新的正式版本。')),
+          SnackBar(
+            content: Text(
+              failure ??
+                  (includeBeta
+                      ? 'Kazumi VR 暂无新的正式版或测试版，原版 Kazumi 暂无新的正式版。'
+                      : 'Kazumi VR 和原版 Kazumi 均无新的正式版本。'),
+            ),
+          ),
         );
       return;
     }
-    final remote = QuestRelease.stable(release.tag)!;
     final hasVr = release.repo == vr;
     final dialogResult = showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: Text(hasVr ? 'Kazumi VR 有更新' : '原版 Kazumi 有更新'),
+        title: Text(
+          release.beta
+              ? 'Kazumi VR 有测试版更新'
+              : hasVr
+              ? 'Kazumi VR 有更新'
+              : '原版 Kazumi 有更新',
+        ),
         content: SizedBox(
           width: 420,
           child: SingleChildScrollView(
@@ -184,7 +219,10 @@ class QuestUpdates {
       ),
     );
     if (!hasVr && release.newerThan(previous)) {
-      await GStorage.putSetting(SettingsKeys.lastUpstream, remote);
+      await GStorage.putSetting(
+        SettingsKeys.lastUpstream,
+        QuestRelease.stable(release.tag)!,
+      );
     }
     final open = await dialogResult;
     if (open == true && context.mounted)

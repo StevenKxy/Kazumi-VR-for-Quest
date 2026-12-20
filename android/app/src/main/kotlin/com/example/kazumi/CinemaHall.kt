@@ -23,9 +23,10 @@ internal object CinemaHall {
         // The playback layer is at z=0. Recess its dark surround away from both
         // the layer and the wall trims, including the corners at oblique angles.
         room.box(0f, 0f, .65f, width, width * 9f / 16f, .1f, 0xff010101.toInt())
+        // Deck undersides face the sealed subfloor, never the auditorium.
         val apronDepth = -CinemaLayout.rowZ(0) - CinemaLayout.rowSpacing / 2
         room.box(0f, CinemaLayout.stageFloor - .3f, -apronDepth / 2, width + 6f,
-            .6f, apronDepth, graphite, CinemaSurface.CARPET)
+            .6f, apronDepth, graphite, CinemaSurface.CARPET, buriedBottom = true)
         room.box(0f, -13.35f, -.64f, width + .6f, .9f, 1.22f, graphite)
         room.box(0f, -13.21f, -1.27f, width - 1, .026f, .02f, brass)
         for (side in sides) {
@@ -70,7 +71,7 @@ internal object CinemaHall {
         for (row in 0 until CinemaLayout.rowCount) {
             val z = CinemaLayout.rowZ(row)
             val floor = CinemaLayout.floorAt(z)
-            room.box(0f, floor - .53f, z, width + 4.55f, 1.06f, spacing, graphite, CinemaSurface.CARPET)
+            room.box(0f, floor - .53f, z, width + 4.55f, 1.06f, spacing, graphite, CinemaSurface.CARPET, buriedBottom = true)
             val rise = CinemaLayout.floorAt(z - spacing) - floor
             val steps = if (row < CinemaLayout.viewerRow) 4 else 3
             val tread = spacing / steps
@@ -80,8 +81,8 @@ internal object CinemaHall {
                         val edge = z + spacing / 2 - step * tread
                         val top = floor + step * rise / steps
                         if (step > 0) room.box(side * aisle, top - .51f, edge - tread / 2,
-                            1.46f, 1.02f, tread, graphite, CinemaSurface.CARPET)
-                        lights.box(side * aisle, top + .006f, edge - .046f, 1.12f, .012f, .028f, brass)
+                            1.46f, 1.02f, tread, graphite, CinemaSurface.CARPET, buriedBottom = true)
+                        lights.box(side * aisle, top + .006f, edge - .046f, 1.12f, .012f, .028f, brass, buriedBottom = true)
                     }
                 }
             }
@@ -90,11 +91,11 @@ internal object CinemaHall {
         val depth = roomDepth + rearEdge
         val rearFloor = CinemaLayout.floorAt(CinemaLayout.rowZ(CinemaLayout.rowCount - 1))
         room.box(0f, rearFloor - .5f, rearEdge - depth / 2,
-            width + 4.55f, 1f, depth, graphite, CinemaSurface.CARPET)
+            width + 4.55f, 1f, depth, graphite, CinemaSurface.CARPET, buriedBottom = true)
     }
 
     // Reuse an upholstered chair profile across each bank. Near seats get separate
-    // cushions, armrests and headrests. Distant rows use continuous seat bases.
+    // cushions and armrests. Distant rows use continuous seat bases.
     fun seating(bank: IntRange): CinemaGeometry {
         val geometry = CinemaGeometry()
         for (row in 0 until CinemaLayout.rowCount) {
@@ -103,14 +104,14 @@ internal object CinemaHall {
             val pitch = CinemaLayout.seatSpacing
             val near = row >= CinemaLayout.viewerRow - 2
             val center = (bank.first + bank.last) * pitch / 2
-            geometry.box(center, y + .19f, z, bank.count() * pitch - .1f, .38f, .35f, black)
+            geometry.box(center, y + .19f, z, bank.count() * pitch - .1f, .38f, .35f, black, buriedBottom = true)
             if (!near) geometry.box(center, y + .43f, z, bank.count() * pitch - .05f,
                 .13f, .48f, seat, CinemaSurface.FABRIC)
             for (column in bank) {
                 val x = column * pitch
                 // Each selectable centre backrest can be hidden independently when occupied.
                 if (column != 0 || row + 1 !in CinemaLayout.selectableRows) {
-                    backrest(geometry, x, y, z, near)
+                    backrest(geometry, x, y, z)
                 }
                 if (near) {
                     geometry.box(x, y + .438f, z + .036f, pitch - .105f, .115f, .457f,
@@ -124,14 +125,12 @@ internal object CinemaHall {
 
     fun centreBackrest(row: Int): CinemaGeometry {
         val z = CinemaLayout.rowZ(row - 1)
-        return CinemaGeometry().also { backrest(it, 0f, CinemaLayout.floorAt(z), z, true) }
+        return CinemaGeometry().also { backrest(it, 0f, CinemaLayout.floorAt(z), z) }
     }
 
-    private fun backrest(geometry: CinemaGeometry, x: Float, y: Float, z: Float, near: Boolean) {
+    private fun backrest(geometry: CinemaGeometry, x: Float, y: Float, z: Float) {
         val pitch = CinemaLayout.seatSpacing
         geometry.box(x, y + .716f, z - .259f, pitch - .085f, .78f, .145f,
             seat, CinemaSurface.FABRIC, rounded = true)
-        if (near) geometry.box(x, y + .993f, z - .346f, pitch - .185f, .17f, .055f,
-            0xff1a2943.toInt(), CinemaSurface.FABRIC, rounded = true)
     }
 }

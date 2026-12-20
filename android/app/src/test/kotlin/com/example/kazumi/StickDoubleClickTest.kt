@@ -31,7 +31,7 @@ class StickDoubleClickTest {
         }
     }
 
-    @Test fun scrollingAndWindowAdjustmentCancelPendingClicks() {
+    @Test fun directionalPushesAndAdjustmentsCannotCompleteClickPairs() {
         val directions = listOf(
             ButtonBits.ButtonThumbLU, ButtonBits.ButtonThumbLD,
             ButtonBits.ButtonThumbLL, ButtonBits.ButtonThumbLR,
@@ -44,15 +44,52 @@ class StickDoubleClickTest {
             assertFalse(frame(0))
             assertFalse(frame(direction or left))
             assertFalse(frame(0))
+            for (stick in listOf(left, right)) {
+                repeat(2) {
+                    assertFalse(frame(0, 150))
+                    assertFalse(frame(direction or stick))
+                    assertFalse(frame(stick))
+                    assertFalse(frame(0))
+                }
+                repeat(2) {
+                    assertFalse(frame(0, 150))
+                    assertFalse(frame(stick))
+                    assertFalse(frame(direction))
+                    assertFalse(frame(0))
+                }
+            }
             assertFalse(frame(direction))
             assertFalse(frame(0))
-            assertFalse(frame(left))
+            assertFalse(frame(direction))
             assertFalse(frame(0))
         }
         repeat(2) {
             assertFalse(frame(right, adjusting = true))
             assertFalse(frame(0))
         }
+    }
+
+    @Test fun analogScrollWithoutDigitalDirectionsCannotRecenter() {
+        assertFalse(frame(0))
+        repeat(2) {
+            assertFalse(detector.update(right, right, false, now + 20, scrolling = true))
+            assertFalse(detector.update(0, right, false, now + 90))
+            assertFalse(frame(0, 200))
+        }
+        repeat(2) { i ->
+            assertFalse(frame(right))
+            assertTrue(frame(0) == (i == 1))
+        }
+    }
+
+    @Test fun independentClicksDuringHeldMotion() {
+        val axis = ButtonBits.ButtonThumbRU
+        assertFalse(frame(0))
+        assertFalse(frame(axis))
+        assertFalse(frame(axis or right))
+        assertFalse(frame(axis))
+        assertFalse(frame(axis or right))
+        assertTrue(frame(axis))
     }
 
     @Test fun touchLongPressMixedHandsAndTrackingLossDoNotCount() {

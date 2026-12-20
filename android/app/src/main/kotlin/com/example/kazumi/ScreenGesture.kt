@@ -119,6 +119,20 @@ data class ScreenFrame(val pose: Pose, val width: Float, val height: Float, val 
     }
 }
 
+// Main panel is 1920 x 1080 at 360 dpi. Preserve the press point during
+// small trigger-induced ray motion. Once a drag starts, never snap it back.
+internal class MainTapAnchor {
+    private var dragging = false
+    fun hold(dx: Float, dy: Float, elapsedMs: Long): Boolean {
+        if (dragging) return false
+        val x = dx * 1920f
+        val y = dy * 1080f
+        val radius = 24f * 360f / 160f
+        dragging = elapsedMs > 160L || x*x + y*y > radius*radius
+        return !dragging
+    }
+}
+
 private data class Hit(
     val panel: Entity, val frame: ScreenFrame, val local: Vector3, val edge: Pair<Int, Int>,
 ) {
@@ -138,7 +152,7 @@ private class Grab(val owner: Entity, val controller: Pose, val hit: Hit, val bu
 
 // Project every move onto the original surface, even after crossing a panel
 // boundary. A ray parallel to the surface keeps the last valid position.
-private class PanelTouch(val owner: Entity, val hit: Hit, val started: Long) {
+private class PanelTouch(val owner: Entity, val hit: Hit, val started: Long, val button: Int, val anchor: MainTapAnchor?) {
     var point = hit.local
     var sentDown = false
 
@@ -157,7 +171,11 @@ private class PanelTouch(val owner: Entity, val hit: Hit, val started: Long) {
             sentDown = true
         }
         val next = hit.frame.intersect(ray)
-        if (next != null && next != point) {
+        if (next != null && next != point && anchor?.hold(
+                (next.x - hit.local.x) / hit.frame.width,
+                (next.y - hit.local.y) / hit.frame.height,
+                now - started,
+            ) != true) {
             point = next
             dispatch(theater, MotionEvent.ACTION_MOVE, now)
         }
@@ -221,12 +239,19 @@ class ScreenGesture(
     }
     private var loggedAnalog = false
     private var waitForStickRelease = false
-    private val triggers = TriggerPressure()
+    private val leftTrigger = TriggerInput()
+    private val rightTrigger = TriggerInput()
+
+    fun displayChanged() {
+        leftTrigger.displayChanged()
+        rightTrigger.displayChanged()
+    }
 
     fun readAxes(event: MotionEvent) {
         if (!event.isFromSource(InputDevice.SOURCE_JOYSTICK) ||
             event.actionMasked != MotionEvent.ACTION_MOVE) return
-        triggers.read(event, theater.tuning)
+        leftTrigger.sample(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.eventTime, theater.tuning)
+        rightTrigger.sample(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.eventTime, theater.tuning)
         leftStick.sample(event.getAxisValue(MotionEvent.AXIS_X), -event.getAxisValue(MotionEvent.AXIS_Y), -theater.tuning.angle)
         val rx = event.getAxisValue(MotionEvent.AXIS_RX)
         val ry = event.getAxisValue(MotionEvent.AXIS_RY)
@@ -247,7 +272,8 @@ class ScreenGesture(
         grab = null
         heldDirections = 0
         recenterClick.reset()
-        triggers.reset()
+        leftTrigger.reset()
+        rightTrigger.reset()
         leftStick.reset()
         rightStick.reset()
         xrScroll.clear()
@@ -255,6 +281,15 @@ class ScreenGesture(
         scroll.finish(cancel = true)
         theater.guide(null)
         theater.blockPanelInput(false)
+    }
+
+    // The lease cancels any injected touch. Drop only this panel's local
+    // owners so a later release cannot end a new panel's gesture.
+    fun forgetSide(panel: Entity) {
+        if (touch?.hit?.panel == panel) touch = null
+        if (grab?.target == panel) grab = null
+        if (backTarget == panel) backTarget = null
+        scroll.forget(panel)
     }
 
     private fun cancelTouch() {
@@ -288,6 +323,7 @@ class ScreenGesture(
 
     override fun execute() {
         theater.advanceCinemaLights()
+        if (theater.coveringCinemaChange()) return
         var hover: Hit? = null
         var scrolling: Hit? = null
         var scrollDevice = 0
@@ -303,9 +339,21 @@ class ScreenGesture(
             if (!controller.isActive) continue
             val type = hand(source)
             val raw = controller.buttonState
-            val bit = triggers.analogBit(type)
-            val buttons = (raw and bit.inv()) or (triggers.pressed and bit)
-            val changed = (controller.changedButtons and bit.inv()) or triggers.changes(bit)
+            var buttons = raw
+            var changed = controller.changedButtons
+            val trigger = when (type) {
+                "left_controller" -> leftTrigger
+                "right_controller" -> rightTrigger
+                else -> null
+            }
+            if (trigger != null) {
+                val bit = if (trigger === leftTrigger) ButtonBits.ButtonTriggerL else ButtonBits.ButtonTriggerR
+                val edge = trigger.update(raw and bit != 0, changed and bit != 0, SystemClock.uptimeMillis())
+                buttons = if (trigger.down) raw or bit else raw and bit.inv()
+                changed = if (edge) changed or bit else changed and bit.inv()
+                if (edge) theater.traceMain((if (trigger.digital) "key" else "axis") +
+                    (if (trigger.down) "+" else "-"))
+            }
             allButtons = allButtons or buttons
             changedButtons = changedButtons or changed
             val down = buttons and changed
@@ -338,7 +386,7 @@ class ScreenGesture(
                 if (!theater.isVisible(pressed.hit.panel) || buttons and ButtonBits.ButtonB != 0) {
                     cancelTouch()
                 } else {
-                    val released = buttons and panelButtons == 0
+                    val released = buttons and pressed.button == 0
                     pressed.move(theater, pose, released)
                     if (released) touch = null
                 }
@@ -357,7 +405,14 @@ class ScreenGesture(
                 continue
             }
             if (down and (grip or panelButtons) != 0) theater.finishMovieResize()
-            val hit = target(pose) ?: continue
+            val hit = target(pose)
+            if (down and panelButtons != 0) theater.traceMain(when {
+                hit == null -> "miss"
+                hit.panel != library -> "other"
+                hit.edge != interior -> "handle"
+                else -> "main"
+            })
+            if (hit == null) continue
             if (buttons and ButtonBits.ButtonB != 0) {
                 if (down and ButtonBits.ButtonB != 0 && buttons and (panelButtons or grip) == 0) back = hit
                 continue
@@ -373,7 +428,9 @@ class ScreenGesture(
             }
             if (down and panelButtons != 0 && buttons and grip == 0) {
                 scroll.finish(cancel = true)
-                touch = PanelTouch(source, hit, SystemClock.uptimeMillis())
+                touch = PanelTouch(source, hit, SystemClock.uptimeMillis(),
+                    Integer.lowestOneBit(down and panelButtons),
+                    if (hit.panel == library) MainTapAnchor() else null)
                 touchTracked = true
                 continue
             }
@@ -400,8 +457,11 @@ class ScreenGesture(
         val stickMoved = leftStick.active || rightStick.active || xrScroll.values.any { it != StickMotion.neutral }
         // ISDK produces a Move event per hover frame. Never carry motion
         // over a lost ray, a different panel, or a disconnected controller.
+        fun StickMotion.Offset.strong() = max(abs(x), abs(y)) >= 1.2f
+        val strongMotion = leftStick.motion(0).strong() || rightStick.motion(0).strong() ||
+            xrScroll.values.any { it.strong() }
         xrScroll.clear()
-        if (recenterClick.update(allButtons, changedButtons, adjusting || stickMoved, SystemClock.uptimeMillis())) {
+        if (recenterClick.update(allButtons, changedButtons, adjusting, SystemClock.uptimeMillis(), strongMotion)) {
             theater.requestRecenter()
         }
         heldDirections = if (adjusting) allButtons and stickDirections else heldDirections and allButtons
@@ -479,31 +539,34 @@ class ScreenGesture(
     }
 }
 
-// Use the same stick travel for Android wheel events and Flutter side drags.
+// Use wheel events for continuous vertical scrolling. PageView still needs a horizontal drag.
 private class PanelScroll(private val theater: TheaterActivity, private val library: Entity) {
     private var panel: Entity? = null
     private var last = 0L
     private var x = 0f
     private var y = 0f
     private var travel = 0f
+    private var wheel = false
 
     fun move(hit: Hit, motion: StickMotion.Offset, device: Int) {
         val now = SystemClock.uptimeMillis()
-        if (panel != hit.panel) finish(cancel = true)
+        val useWheel = hit.panel == library || (motion.x == 0f && theater.directSide(hit.panel))
+        if (panel != hit.panel || wheel != useWheel) finish(cancel = true)
+        wheel = useWheel
         if (now == last) return
         val first = last == 0L
-        if (first || hit.panel == library) {
+        if (first || wheel) {
             panel = hit.panel
             travel = 0f
             x = .5f + hit.local.x / hit.frame.width
             y = .5f - hit.local.y / hit.frame.height
-            if (hit.panel != library) theater.sidePointer(hit.panel, 0, x, y, now - 1)
+            if (!wheel) theater.sidePointer(hit.panel, 0, x, y, now - 1)
         }
         val seconds = (if (first) 16L else (now - last).coerceAtMost(50)) / 1000f
         last = now
-        if (hit.panel == library) {
+        if (wheel) {
             val step = seconds * 10f
-            theater.scrollMain(x, y, motion.x * step, motion.y * step, now, device)
+            theater.scrollWindow(hit.panel.takeUnless { it == library }, x, y, motion.x * step, motion.y * step, now, device)
             return
         }
         val step = seconds * .85f
@@ -513,55 +576,20 @@ private class PanelScroll(private val theater: TheaterActivity, private val libr
         theater.sidePointer(hit.panel, 2, x, y, now)
     }
 
+    fun forget(target: Entity) {
+        if (panel == target) {
+            panel = null
+            last = 0L
+        }
+    }
+
     fun finish(cancel: Boolean) {
         val target = panel ?: return
         panel = null
         last = 0L
-        if (target == library) return
+        if (wheel) return
         // A nudge below Flutter's drag slop must never click the item underneath.
         val action = if (cancel || travel < .07f) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP
         theater.sidePointer(target, action, x, y, SystemClock.uptimeMillis())
-    }
-}
-
-
-// Take over a trigger only after seeing pressure on that specific axis.
-// Never write synthetic presses back into the SDK's shared controller state.
-private class TriggerPressure {
-    var pressed = 0
-        private set
-    private var available = 0
-    private var previous = 0
-
-    fun read(event: MotionEvent, tuning: ControllerTuning) {
-        fun sample(axis: Int, bit: Int) {
-            val value = event.getAxisValue(axis)
-            if (value > 0f && available and bit == 0) {
-                available = available or bit
-                Log.i("KazumiVR", "Analog trigger available: axis=$axis")
-            }
-            pressed = if (tuning.pressed(value, pressed and bit != 0)) pressed or bit
-                else pressed and bit.inv()
-        }
-        sample(MotionEvent.AXIS_LTRIGGER, ButtonBits.ButtonTriggerL)
-        sample(MotionEvent.AXIS_RTRIGGER, ButtonBits.ButtonTriggerR)
-    }
-
-    fun analogBit(hand: String?) = available and when (hand) {
-        "left_controller" -> ButtonBits.ButtonTriggerL
-        "right_controller" -> ButtonBits.ButtonTriggerR
-        else -> 0
-    }
-
-    fun changes(bit: Int): Int {
-        val changed = (previous xor pressed) and bit
-        previous = (previous and bit.inv()) or (pressed and bit)
-        return changed
-    }
-
-    fun reset() {
-        available = 0
-        pressed = 0
-        previous = 0
     }
 }

@@ -16,6 +16,7 @@ internal class StickDoubleClick {
     private var firstRelease = 0L
     private var waitForNeutral = true
     private var ignoreUntil = 0L
+    private var moving = false
 
     fun reset() {
         pressed = 0
@@ -23,10 +24,15 @@ internal class StickDoubleClick {
         waitForNeutral = true
     }
 
-    fun update(buttons: Int, changed: Int, adjusting: Boolean, now: Long): Boolean {
+    fun update(buttons: Int, changed: Int, adjusting: Boolean, now: Long, scrolling: Boolean = false): Boolean {
         val down = buttons and clicks
-        // Direction and click transitions can arrive on adjacent frames.
-        if (adjusting || (buttons or changed) and stickDirections != 0 || down == clicks) {
+        // A push and its synthetic click can start together. A held
+        // direction, however, must allow independent press/release edges.
+        val startedMotion = scrolling && !moving
+        moving = scrolling
+        val directionEdge = changed and stickDirections != 0
+        if (adjusting || down == clicks || ((startedMotion || directionEdge) &&
+                (pressed != 0 || down != 0))) {
             reset()
             ignoreUntil = now + 100
             return false

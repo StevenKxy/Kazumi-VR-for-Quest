@@ -19,9 +19,13 @@ part 'info_controller.g.dart';
 class InfoController = _InfoController with _$InfoController;
 
 abstract class _InfoController with Store {
-  _InfoController(this.collectController);
-
-  final CollectController collectController;
+  _InfoController(CollectController controller) : _collection = controller;
+  // Forwarded through the public MobX mixin application.
+  // ignore: unused_element
+  _InfoController.window() : _collection = null;
+  final CollectController? _collection;
+  CollectController get collectController => _collection!;
+  int get collectionType => collectController.getCollectType(bangumiItem);
   bool get reviewsEnabled => BangumiInterestStore.instance.enabled;
   Future<bool> Function(BangumiReview) reviewSubmitter(int localType) {
     final session = BangumiInterestStore.instance.session;

@@ -1,3 +1,4 @@
+import 'package:kazumi/pages/settings/danmaku/danmaku_window.dart';
 import 'package:flutter/material.dart';
 import 'package:kazumi/bean/dialog/dialog_helper.dart';
 import 'package:kazumi/bean/settings/settings_dropdown_tile.dart';
@@ -13,14 +14,19 @@ extension _ConversionLabel on DanmakuChConvert {
 }
 
 class DanmakuChConvertTile extends StatefulWidget {
-  const DanmakuChConvertTile({super.key});
+  const DanmakuChConvertTile({
+    super.key,
+    this.prefs = const DanmakuPreferences(),
+  });
+
+  final DanmakuPreferences prefs;
 
   @override
   State<DanmakuChConvertTile> createState() => _DanmakuChConvertTileState();
 }
 
 class _DanmakuChConvertTileState extends State<DanmakuChConvertTile> {
-  late final _settingsChanges = GStorage.watchSettings([
+  late final _settingsChanges = widget.prefs.watchSettings([
     SettingsKeys.danmakuChConvert,
   ]);
   bool _saving = false;
@@ -29,7 +35,7 @@ class _DanmakuChConvertTileState extends State<DanmakuChConvertTile> {
     if (_saving) return;
     setState(() => _saving = true);
     try {
-      await GStorage.putSetting(SettingsKeys.danmakuChConvert, mode.value);
+      await widget.prefs.putSetting(SettingsKeys.danmakuChConvert, mode.value);
     } catch (_) {
       if (mounted) {
         KazumiDialog.showToast(context: context, message: '简繁转换设置保存失败，请重试');
@@ -45,7 +51,7 @@ class _DanmakuChConvertTileState extends State<DanmakuChConvertTile> {
       stream: _settingsChanges,
       builder: (context, _) {
         final mode = DanmakuChConvert.fromValue(
-          GStorage.getSetting(SettingsKeys.danmakuChConvert),
+          widget.prefs.getSetting(SettingsKeys.danmakuChConvert),
         );
         return SettingsDropdownTile<DanmakuChConvert>(
           leading: Icons.translate_rounded,

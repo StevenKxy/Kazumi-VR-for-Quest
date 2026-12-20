@@ -95,10 +95,15 @@ internal class AmbientView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        // The video layer covers the inner gradient. Keep the bleed under its antialiased corners.
+        // Keep the maximum feather width (6%) and a margin for rounded corners.
         val w = width / 1.8f
         val h = height / 1.8f
         canvas.translate((width - w) / 2, (height - h) / 2)
+        val inset = min(w, h) * .07f
+        val inner = Path().apply {
+            addRoundRect(RectF(inset, inset, w - inset, h - inset), inset, inset, Path.Direction.CW)
+        }
+        canvas.clipOutPath(inner)
         val power = strength / 100f
         val spread = .12f + .28f * power
         val gain = 1f + 3f * power
