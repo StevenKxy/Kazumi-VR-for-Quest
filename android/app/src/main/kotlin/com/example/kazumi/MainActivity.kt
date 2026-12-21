@@ -182,6 +182,7 @@ class MainActivity: AudioServiceActivity() {
 
     override fun configureFlutterEngine(@NonNull flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        EnhancementQueue.attach(this, flutterEngine.dartExecutor.binaryMessenger)
         TheaterActivity.main = WeakReference(this)
         sideChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger, "com.kazumi.vr/side"

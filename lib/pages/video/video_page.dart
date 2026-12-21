@@ -501,7 +501,8 @@ class _VideoPageState extends State<VideoPage>
       'name': e.name,
       'name_cn': e.nameCn,
     };
-    return WindowBinding(QuestPanelKind.episodes,
+    return WindowBinding(
+      QuestPanelKind.episodes,
       () {
         final selection = controller.selectedEpisode;
         final playing = controller.playbackEpisode;
@@ -557,8 +558,16 @@ class _VideoPageState extends State<VideoPage>
             if (numbers.isEmpty || numbers.any((n) => n < 1 || n > urls.length))
               return null;
             if (cmd['op'] == 'download') {
-              if (!controller.isOfflineMode)
-                enqueueEpisodes(controller, downloadController, road, numbers);
+              if (!controller.isOfflineMode) {
+                enqueueEpisodes(
+                  controller,
+                  downloadController,
+                  road,
+                  numbers,
+                  cmd['enhance'] ?? 0,
+                  cmd['targetHeight'] ?? 0,
+                );
+              }
             } else if (controller.selectedEpisode !=
                 VideoEpisodeSelection(episode: numbers.first, road: road)) {
               await changeEpisode(numbers.first, currentRoad: road);

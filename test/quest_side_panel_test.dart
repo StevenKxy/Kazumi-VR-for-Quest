@@ -229,7 +229,8 @@ void main() {
   testWidgets(
     'resolution settings fill the side page and apply the selection',
     (tester) async {
-      SuperResolutionSelection? selected;
+      final selections = <SuperResolutionSelection>[];
+      var closed = false;
       await tester.pumpWidget(
         MaterialApp(
           home: Center(
@@ -239,7 +240,8 @@ void main() {
               child: SuperResolutionDialog(
                 mode: SuperResolutionMode.off,
                 shader: SuperResolutionShader.fragment,
-                onFinish: (value) => selected = value,
+                onChanged: selections.add,
+                onClose: () => closed = true,
               ),
             ),
           ),
@@ -253,13 +255,21 @@ void main() {
           )
           .first;
       expect(tester.getSize(page), const Size(410, 548));
-      await tester.tap(find.text('效率档'));
+      await tester.tap(find.text('仅优化'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('应用'));
-      expect(selected, (
-        SuperResolutionMode.efficiency,
-        SuperResolutionShader.fragment,
-      ));
+      expect(closed, isFalse);
+      await tester.tap(find.text('效率'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('关闭'));
+      expect(closed, isFalse);
+      expect(selections, [
+        (SuperResolutionMode.optimize, SuperResolutionShader.fragment),
+        (SuperResolutionMode.efficiency, SuperResolutionShader.fragment),
+        (SuperResolutionMode.off, SuperResolutionShader.fragment),
+      ]);
+      await tester.tap(find.text('完成'));
+      expect(closed, isTrue);
+      expect(selections, hasLength(3));
     },
   );
 

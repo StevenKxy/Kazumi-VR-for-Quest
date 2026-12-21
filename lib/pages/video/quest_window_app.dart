@@ -30,6 +30,7 @@ import 'package:kazumi/pages/video/quest_side_panel.dart';
 import 'package:kazumi/pages/video/quest_window.dart';
 import 'package:kazumi/pages/video/video_controller.dart';
 import 'package:kazumi/services/platform/quest_theater.dart';
+import 'package:kazumi/services/download/enhancements.dart';
 import 'package:kazumi/utils/constants.dart';
 
 const _channel = MethodChannel('com.kazumi.vr/window');
@@ -193,17 +194,28 @@ class QuestWindowHost {
               send: action,
             ),
             QuestPanelKind.resolution => SuperResolutionDialog(
-              mode: SuperResolutionMode.fromStorageValue(data['mode']),
-              shader: SuperResolutionShader.fromStorageValue(data['shader']),
-              onFinish: (selection) {
-                if (selection != null)
-                  action({
+              versions: [
+                for (final version in (data['versions'] as List? ?? const []))
+                  EnhancementVersion.fromMap(version as Map),
+              ],
+              local: data['local'],
+              onLocal: (id) async =>
+                  await action({'op': 'local', 'id': id}) == true,
+              onReturn: (selection) async =>
+                  await action({
                     'op': 'apply',
                     'mode': selection.$1.storageValue,
                     'shader': selection.$2.storageValue,
-                  });
-                close();
-              },
+                  }) ==
+                  true,
+              mode: SuperResolutionMode.fromStorageValue(data['mode']),
+              shader: SuperResolutionShader.fromStorageValue(data['shader']),
+              onChanged: (selection) => action({
+                'op': 'apply',
+                'mode': selection.$1.storageValue,
+                'shader': selection.$2.storageValue,
+              }),
+              onClose: close,
             ),
             QuestPanelKind.recenter => RecenterControls(
               initial: List<double>.from(data['initial']),
@@ -354,8 +366,13 @@ class _EpisodesState extends State<_Episodes> {
                 for (final e in downloads.entries)
                   if (const [0, 2, 3].contains(e.value.status)) e.key,
               },
-              submit: (numbers) =>
-                  action({'op': 'download', 'numbers': numbers, 'road': road}),
+              submit: (numbers, mode, height) => action({
+                'op': 'download',
+                'numbers': numbers,
+                'road': road,
+                'enhance': mode,
+                'targetHeight': height,
+              }),
             ),
           ),
         ),

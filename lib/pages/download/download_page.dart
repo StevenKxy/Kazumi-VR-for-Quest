@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'enhancement_pages.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:kazumi/bean/appbar/sys_app_bar.dart';
@@ -48,17 +49,18 @@ class _DownloadPageState extends State<DownloadPage> {
   @override
   Widget build(BuildContext context) {
     const appBar = SysAppBar(title: Text('下载管理'));
-    if (!QuestTheater.enabled)
+    if (!QuestTheater.enabled) {
       return Scaffold(appBar: appBar, body: _downloads());
+    }
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Scaffold(
         appBar: appBar,
         body: Column(
           children: [
             const ConnectedTabs(
               padding: EdgeInsets.symmetric(horizontal: 16),
-              labels: ['VR 下载', '原版 Kazumi'],
+              labels: ['VR 下载', '原版 Kazumi', '优化'],
             ),
             Expanded(
               child: TabBarView(
@@ -68,6 +70,7 @@ class _DownloadPageState extends State<DownloadPage> {
                     onPlay: (record, episode) =>
                         _playEpisode(record, episode, shared: true),
                   ),
+                  EnhancementTab(controller: downloadController),
                 ],
               ),
             ),
@@ -348,7 +351,7 @@ class _DownloadPageState extends State<DownloadPage> {
       builder: (context) => AlertDialog(
         title: const Text('删除下载'),
         content: Text(
-          '确定要删除「${episode.episodeName.isNotEmpty ? episode.episodeName : '第${episode.episodeNumber}集'}」的下载文件吗？',
+          '确定要删除「${episode.episodeName.isNotEmpty ? episode.episodeName : '第${episode.episodeNumber}集'}」的下载文件吗？关联的优化任务和文件也会删除。',
         ),
         actions: [
           TextButton(
@@ -383,7 +386,7 @@ class _DownloadPageState extends State<DownloadPage> {
     KazumiDialog.show(
       builder: (context) => AlertDialog(
         title: const Text('删除全部下载'),
-        content: Text('确定要删除「${record.bangumiName}」的所有下载文件吗？'),
+        content: Text('确定要删除「${record.bangumiName}」的所有下载文件吗？关联的优化任务和文件也会删除。'),
         actions: [
           TextButton(
             onPressed: () => KazumiDialog.dismiss(),

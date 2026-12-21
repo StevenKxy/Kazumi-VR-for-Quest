@@ -8,6 +8,8 @@ import 'package:flutter_volume_controller/flutter_volume_controller.dart';
 import 'package:kazumi/bean/dialog/dialog_helper.dart';
 import 'package:kazumi/pages/player/controller/player_debug_controller.dart';
 import 'package:kazumi/pages/player/controller/player_super_resolution.dart';
+import 'local_video_tracks.dart';
+import 'package:kazumi/services/download/enhancements.dart';
 import 'package:kazumi/services/shaders/shader_asset_service.dart';
 import 'package:kazumi/utils/constants.dart';
 import 'package:kazumi/services/logging/logger.dart';
@@ -34,6 +36,7 @@ final class _OwnedPlayer {
   _OwnedPlayer(this.player);
 
   final Player player;
+  late final tracks = LocalVideoTracks(player);
   final theater = QuestTheater();
   Future<void>? attaching;
   Future<void>? _disposeFuture;
@@ -43,6 +46,7 @@ final class _OwnedPlayer {
   }
 
   Future<void> _dispose() async {
+    tracks.dispose();
     // Keep the session ID until its native window has been released.
     await attaching?.catchError((Object _) {});
     try {
@@ -81,6 +85,7 @@ abstract class _PlayerPlaybackController with Store {
 
   _OwnedPlayer? _ownedPlayer;
   Player? get mediaPlayer => _ownedPlayer?.player;
+  LocalVideoTracks? get localTracks => _ownedPlayer?.tracks;
   VideoController? videoController;
 
   final StreamController<Duration> _positions =
@@ -319,6 +324,8 @@ abstract class _PlayerPlaybackController with Store {
       return null;
     }
     _ownedPlayer = candidate;
+    if (QuestTheater.enabled)
+      unawaited(Enhancements.instance.command('shader', 'player', mode: 1));
     player.stream.position.listen((position) {
       if (isCurrentPlayer(player)) {
         _positions.add(position);
@@ -534,6 +541,22 @@ abstract class _PlayerPlaybackController with Store {
                 : mpvAnime4KShadersCompute)
           : mpvAnime4KShaders;
       switch (mode) {
+        case SuperResolutionMode.optimize:
+          final shaders = useCompute
+              ? (Platform.isAndroid
+                    ? mpvAnime4KShadersOptimizeComputeMobile
+                    : mpvAnime4KShadersOptimizeCompute)
+              : mpvAnime4KShadersOptimize;
+          await pp.command([
+            'change-list',
+            'glsl-shaders',
+            'set',
+            buildShadersAbsolutePath(
+              shaderAssetService.shadersDirectory.path,
+              shaders,
+            ),
+          ]);
+          break;
         case SuperResolutionMode.efficiency:
           await pp.command([
             'change-list',
@@ -561,6 +584,14 @@ abstract class _PlayerPlaybackController with Store {
           break;
       }
       superResolutionMode = mode;
+      if (QuestTheater.enabled)
+        unawaited(
+          Enhancements.instance.command(
+            'shader',
+            'player',
+            mode: mode.storageValue,
+          ),
+        );
     } catch (e) {
       KazumiLogger().w('PlayerController: failed to set shader', error: e);
     }

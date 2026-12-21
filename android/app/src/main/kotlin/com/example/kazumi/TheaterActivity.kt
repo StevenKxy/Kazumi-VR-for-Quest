@@ -141,6 +141,7 @@ class TheaterActivity : AppSystemActivity() {
     private var sessionNumber = 0
     private var firstBullet = true
     private var activeSession = 0
+    val watchingVideo get() = activeSession != 0 && lastPlayback?.argument<Boolean>("playing") == true
     private var ratio = 0f
     private var lockVideoAspect = false
 

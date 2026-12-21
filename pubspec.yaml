@@ -1,7 +1,7 @@
 name: kazumi
 description: "Kazumi VR for Meta Quest."
 publish_to: "none"
-version: 1.0.1-beta+20504
+version: 1.0.2-beta+20505
 
 environment:
   sdk: ">=3.10.0 <4.0.0"

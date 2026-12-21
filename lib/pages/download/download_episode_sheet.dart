@@ -1,4 +1,6 @@
 import 'dart:math' as math;
+import 'dart:io';
+import 'enhancement_controls.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
@@ -18,7 +20,7 @@ class DownloadEpisodeSheet extends StatefulWidget {
   final Road? windowRoad;
   final Set<String>? downloaded;
   final VideoEpisodeSelection? playing;
-  final ValueChanged<List<int>>? submit;
+  final void Function(List<int>, int, int)? submit;
 
   const DownloadEpisodeSheet({
     super.key,
@@ -42,6 +44,8 @@ class _DownloadEpisodeSheetState extends State<DownloadEpisodeSheet> {
 
   final Set<int> _selectedEpisodes = {};
   bool _didJumpToPlayingEpisode = false;
+  int _enhance = 0;
+  int _quality = 1080;
 
   Road get currentRoadData =>
       widget.windowRoad ?? videoPageController.roadList[widget.road];
@@ -86,8 +90,11 @@ class _DownloadEpisodeSheetState extends State<DownloadEpisodeSheet> {
       builder: (context, constraints) {
         // Reserve header, actions and one episode row even on short windows.
         final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
-        final minSize = (240 * math.max(1.0, textScale) / constraints.maxHeight)
-            .clamp(0.3, 1.0);
+        final minSize =
+            ((Platform.isAndroid ? 370 : 240) *
+                    math.max(1.0, textScale) /
+                    constraints.maxHeight)
+                .clamp(0.3, 1.0);
         return DraggableScrollableSheet(
           initialChildSize: math.max(0.6, minSize),
           minChildSize: minSize,
@@ -169,6 +176,13 @@ class _DownloadEpisodeSheetState extends State<DownloadEpisodeSheet> {
                     ),
                   ),
                 ),
+                if (Platform.isAndroid)
+                  DownloadQualityOptions(
+                    mode: _enhance,
+                    quality: _quality,
+                    onModeChanged: (v) => setState(() => _enhance = v),
+                    onQualityChanged: (v) => setState(() => _quality = v),
+                  ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
                   child: SafeArea(
@@ -234,7 +248,7 @@ class _DownloadEpisodeSheetState extends State<DownloadEpisodeSheet> {
 
     final selected = _selectedEpisodes.toList()..sort();
     if (widget.submit != null) {
-      widget.submit!(selected);
+      widget.submit!(selected, _enhance, _quality);
       return;
     }
     enqueueEpisodes(
@@ -242,6 +256,8 @@ class _DownloadEpisodeSheetState extends State<DownloadEpisodeSheet> {
       downloadController,
       widget.road,
       selected,
+      _enhance,
+      _quality,
     );
   }
 }
@@ -251,7 +267,9 @@ void enqueueEpisodes(
   DownloadController downloadController,
   int road,
   List<int> sortedEpisodes,
-) {
+  int enhancementMode, [
+  int enhancementHeight = 0,
+]) {
   final currentRoadData = videoPageController.roadList[road];
   final plugin = videoPageController.currentPlugin;
   final bangumiItem = videoPageController.bangumiItem;
@@ -261,6 +279,8 @@ void enqueueEpisodes(
     final identifier = currentRoadData.identifier[episodeNumber - 1];
 
     downloadController.startDownload(
+      enhancementMode: enhancementMode,
+      enhancementHeight: enhancementHeight,
       bangumiId: bangumiItem.id,
       bangumiName: bangumiItem.nameCn.isNotEmpty
           ? bangumiItem.nameCn

@@ -7,14 +7,19 @@ enum SuperResolutionMode {
     storageValue: 1,
     label: '关闭',
   ),
+  optimize(
+    storageValue: 4,
+    label: '仅优化',
+    description: 'Anime4K S 模型，保持原始分辨率',
+  ),
   efficiency(
     storageValue: 2,
-    label: '效率档',
+    label: '效率',
     description: 'Anime4K S/M 模型，开销较低',
   ),
   quality(
     storageValue: 3,
-    label: '质量档',
+    label: '原生',
     description: 'Anime4K VL 模型，需要较强图形性能',
   );
 

@@ -13,6 +13,7 @@ import 'package:kazumi/pages/history/history_controller.dart';
 import 'package:kazumi/pages/my/my_controller.dart';
 import 'package:kazumi/pages/player/controller/player_screenshot_controller.dart';
 import 'package:kazumi/pages/player/controller/player_super_resolution.dart';
+import 'package:kazumi/services/download/enhancements.dart';
 import 'package:kazumi/pages/player/danmaku_source_sheet.dart';
 import 'package:kazumi/pages/player/player_controller.dart';
 import 'package:kazumi/pages/player/player_gesture_detector.dart';
@@ -25,6 +26,7 @@ import 'package:kazumi/pages/player/player_screenshot_feedback_overlay.dart';
 import 'package:kazumi/pages/player/player_screenshot_sheet.dart';
 import 'package:kazumi/pages/player/quest_ambient_controls.dart';
 import 'package:kazumi/pages/player/super_resolution_dialog.dart';
+import 'package:synchronized/synchronized.dart';
 import 'package:kazumi/pages/player/syncplay_sheet.dart';
 import 'package:kazumi/pages/player/video_details_sheet.dart';
 import 'package:kazumi/pages/video/quest_side_panel.dart';
@@ -950,9 +952,7 @@ class _PlayerItemState extends State<PlayerItem>
   }
 
   void _showAmbientSettings() {
-    _questSettings.currentState?.open(
-      ambientBinding(),
-    );
+    _questSettings.currentState?.open(ambientBinding());
   }
 
   void _showQuestDanmakuSettings() {
@@ -997,45 +997,106 @@ class _PlayerItemState extends State<PlayerItem>
       }
     }
 
-    SuperResolutionDialog dialog({
-      ValueChanged<SuperResolutionSelection?>? onFinish,
-    }) => SuperResolutionDialog(
-      mode: playerController.playback.superResolutionMode,
-      shader: SuperResolutionShader.fromStorageValue(
-        GStorage.getSetting(SettingsKeys.superResolutionShader),
-      ),
-      onFinish: onFinish,
-    );
-
+    final playback = playerController.playback;
+    final tracks = playback.localTracks;
+    final source = playerController.videoUrl;
+    final versions = playerController.isLocalPlayback
+        ? await Enhancements.instance.versions(source)
+        : <EnhancementVersion>[];
+    if (!mounted || tracks == null || playback.localTracks != tracks) return;
     if (QuestTheater.enabled) {
       _questSettings.currentState?.openPage(
         QuestPanelKind.resolution,
         data: {
+          'versions': [
+            for (final version in versions)
+              {
+                'id': version.id,
+                'mode': version.mode,
+                'targetHeight': version.targetHeight,
+                'path': version.path,
+              },
+          ],
+          'local': tracks.mode,
           'mode': playerController.playback.superResolutionMode.storageValue,
           'shader': GStorage.getSetting<int>(
             SettingsKeys.superResolutionShader,
           ),
         },
         action: (cmd) async {
-          if (mounted && cmd['op'] == 'apply')
+          if (!mounted ||
+              playback.localTracks != tracks ||
+              playerController.videoUrl != source) {
+            return false;
+          }
+          if (cmd['op'] == 'local') {
+            return _resolutionLock.synchronized(() async {
+              if (!mounted || playback.localTracks != tracks) return false;
+              final id = cmd['id'] as String;
+              final matches = versions
+                  .where((entry) => entry.id == id)
+                  .toList();
+              final version = matches.isEmpty ? null : matches.first;
+              if (version == null) return false;
+              final before = playback.superResolutionMode;
+              try {
+                await playback.setShader(SuperResolutionMode.off);
+                if (playback.superResolutionMode != SuperResolutionMode.off ||
+                    playback.localTracks != tracks) {
+                  return false;
+                }
+                await tracks.select(version.id, version.path);
+                return true;
+              } catch (e) {
+                if (mounted && playback.localTracks == tracks) {
+                  await playback.setShader(before);
+                  KazumiDialog.showToast(message: '本地增强切换失败，已保留当前版本');
+                }
+                return false;
+              }
+            });
+          }
+          if (cmd['op'] == 'apply') {
             await _applyResolution((
               SuperResolutionMode.fromStorageValue(cmd['mode']),
               SuperResolutionShader.fromStorageValue(cmd['shader']),
             ));
+            return playback.localTracks == tracks && tracks.mode == null;
+          }
           return null;
         },
       );
       return;
     }
-    final selection = await KazumiDialog.show<SuperResolutionSelection>(
-      builder: (_) => dialog(),
+    await KazumiDialog.show<void>(
+      builder: (_) => SuperResolutionDialog(
+        mode: playerController.playback.superResolutionMode,
+        shader: SuperResolutionShader.fromStorageValue(
+          GStorage.getSetting(SettingsKeys.superResolutionShader),
+        ),
+        onChanged: _applyResolution,
+      ),
     );
-    await _applyResolution(selection);
   }
 
-  Future<void> _applyResolution(SuperResolutionSelection? selection) async {
-    if (selection == null || !mounted) return;
+  final _resolutionLock = Lock();
+
+  Future<void> _applyResolution(SuperResolutionSelection selection) =>
+      _resolutionLock.synchronized(() => _commitResolution(selection));
+
+  Future<void> _commitResolution(SuperResolutionSelection selection) async {
+    if (!mounted) return;
     final (mode, shader) = selection;
+    final tracks = playerController.playback.localTracks;
+    if (tracks?.mode != null) {
+      try {
+        await tracks!.select(null, null);
+      } catch (e) {
+        KazumiDialog.showToast(message: '原片切换失败，已保留本地增强');
+        return;
+      }
+      if (!mounted || playerController.playback.localTracks != tracks) return;
+    }
     await GStorage.putSetting<int>(
       SettingsKeys.defaultSuperResolutionMode,
       mode.storageValue,
@@ -1423,9 +1484,7 @@ class _PlayerItemState extends State<PlayerItem>
 
   void showVideoInfo() {
     if (QuestTheater.enabled) {
-      _questSettings.currentState?.open(
-        detailsBinding(playerController),
-      );
+      _questSettings.currentState?.open(detailsBinding(playerController));
       return;
     }
     showVideoDetailsSheet(context, playerController: playerController);

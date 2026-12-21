@@ -92,6 +92,7 @@ flutter {
 }
 
 dependencies {
+    implementation 'androidx.media3:media3-extractor:1.8.0'
     implementation 'com.meta.spatial:meta-spatial-sdk:0.15.0'
     implementation 'com.meta.spatial:meta-spatial-sdk-toolkit:0.15.0'
     implementation 'com.meta.spatial:meta-spatial-sdk-vr:0.15.0'

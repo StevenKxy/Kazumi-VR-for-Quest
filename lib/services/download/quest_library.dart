@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:kazumi/modules/download/download_module.dart';
+import 'package:kazumi/request/apis/bangumi_api.dart';
 import 'package:kazumi/services/download/download_directory_service.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:path/path.dart' as path;
@@ -103,7 +104,7 @@ class QuestLibrary {
       records.add(
         DownloadRecord(
           id,
-          '番剧 #$id',
+          match[2]!,
           '',
           sourcePrefix + match[2]!,
           episodes,
@@ -112,6 +113,29 @@ class QuestLibrary {
       );
     }
     records.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return records;
+  }
+
+  static Future<List<DownloadRecord>> resolveMetadata(
+    List<DownloadRecord> records,
+  ) async {
+    await Future.wait(
+      records.map((record) async {
+        if (record.bangumiCover.isNotEmpty) return;
+        try {
+          final item =
+              GStorage.collectibles
+                  .get(record.bangumiId.toString())
+                  ?.bangumiItem ??
+              await BangumiApi.getBangumiInfoByID(record.bangumiId);
+          if (item == null) return;
+          record.bangumiName = item.nameCn.isEmpty ? item.name : item.nameCn;
+          record.bangumiCover = item.images['large'] ?? '';
+        } catch (_) {
+          // The folder name remains available when metadata is offline.
+        }
+      }),
+    );
     return records;
   }
 }

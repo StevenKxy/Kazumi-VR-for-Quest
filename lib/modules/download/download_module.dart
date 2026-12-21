@@ -87,6 +87,12 @@ class DownloadEpisode {
   @HiveField(15, defaultValue: 0)
   int danDanBangumiID;
 
+  @HiveField(16, defaultValue: 0)
+  int enhancementMode;
+
+  @HiveField(17)
+  int enhancementHeight;
+
   DownloadEpisode(
     this.episodeNumber,
     this.episodeName,
@@ -104,6 +110,8 @@ class DownloadEpisode {
     this.episodePageUrl, {
     this.danmakuData = '',
     this.danDanBangumiID = 0,
+    this.enhancementMode = 0,
+    this.enhancementHeight = 0,
   });
 }
 

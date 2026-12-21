@@ -7,6 +7,7 @@ import 'package:kazumi/bean/widget/content_section.dart';
 import 'package:kazumi/bean/widget/state_presentation.dart';
 import 'package:kazumi/pages/player/controller/player_super_resolution.dart';
 import 'package:kazumi/services/platform/quest_theater.dart';
+import 'package:kazumi/services/download/enhancements.dart';
 import 'package:kazumi/utils/constants.dart';
 
 typedef SuperResolutionSelection = (SuperResolutionMode, SuperResolutionShader);
@@ -14,12 +15,22 @@ typedef SuperResolutionSelection = (SuperResolutionMode, SuperResolutionShader);
 class SuperResolutionDialog extends StatefulWidget {
   const SuperResolutionDialog({
     super.key,
-    this.onFinish,
+    required this.onChanged,
+    this.onClose,
+    this.versions = const [],
+    this.local,
+    this.onLocal,
+    this.onReturn,
     required this.mode,
     required this.shader,
   });
 
-  final ValueChanged<SuperResolutionSelection?>? onFinish;
+  final ValueChanged<SuperResolutionSelection> onChanged;
+  final VoidCallback? onClose;
+  final List<EnhancementVersion> versions;
+  final String? local;
+  final Future<bool> Function(String)? onLocal;
+  final Future<bool> Function(SuperResolutionSelection)? onReturn;
   final SuperResolutionMode mode;
   final SuperResolutionShader shader;
 
@@ -30,14 +41,41 @@ class SuperResolutionDialog extends StatefulWidget {
 class _SuperResolutionDialogState extends State<SuperResolutionDialog> {
   late SuperResolutionMode _mode = widget.mode;
   late SuperResolutionShader _shader = widget.shader;
+  late String? _local = widget.local;
+  bool _switching = false;
 
-  void _finish(SuperResolutionSelection? selection) {
-    final callback = widget.onFinish;
-    if (callback != null) {
-      callback(selection);
-    } else {
-      Navigator.of(context).pop(selection);
+  Future<void> _chooseLocal(String id) async {
+    if (_switching || id == _local) return;
+    setState(() => _switching = true);
+    try {
+      if (await widget.onLocal!(id) && mounted) {
+        setState(() => _local = id);
+      }
+    } finally {
+      if (mounted) setState(() => _switching = false);
     }
+  }
+
+  Future<void> _select(
+    SuperResolutionMode mode,
+    SuperResolutionShader shader,
+  ) async {
+    if (_local == null && _mode == mode && _shader == shader) return;
+    final returning = _local != null && widget.onReturn != null;
+    if (returning) {
+      setState(() => _switching = true);
+      try {
+        if (!await widget.onReturn!((mode, shader)) || !mounted) return;
+      } finally {
+        if (mounted) setState(() => _switching = false);
+      }
+    }
+    setState(() {
+      _local = null;
+      _mode = mode;
+      _shader = shader;
+    });
+    if (!returning) widget.onChanged((mode, shader));
   }
 
   @override
@@ -70,9 +108,44 @@ class _SuperResolutionDialogState extends State<SuperResolutionDialog> {
             for (final mode in SuperResolutionMode.values)
               ButtonSegment(value: mode, label: Text(mode.label)),
           ],
-          selected: _mode,
-          onSelected: (mode) => setState(() => _mode = mode),
+          selected: _local == null ? _mode : null,
+          onSelected: _switching ? null : (mode) => _select(mode, _shader),
         ),
+        if (widget.onLocal != null) ...[
+          const SizedBox(height: 8),
+          FilledButton.tonalIcon(
+            onPressed: widget.versions.isEmpty || _switching
+                ? null
+                : () => _chooseLocal(_local ?? widget.versions.first.id),
+            icon: Icon(
+              _local == null ? Icons.offline_pin_outlined : Icons.check_circle,
+            ),
+            label: Text(
+              _switching
+                  ? '切换中…'
+                  : _local == null
+                  ? '本地增强'
+                  : '本地增强 · ${_selectedVersion?.label ?? '已选择'}',
+            ),
+          ),
+          if (widget.versions.isEmpty)
+            Text('请先完成本地视频后处理', style: theme.textTheme.bodySmall),
+          if (widget.versions.length > 1)
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final version in widget.versions)
+                  ChoiceChip(
+                    label: Text(version.label),
+                    selected: version.id == _local,
+                    onSelected: _switching
+                        ? null
+                        : (_) => _chooseLocal(version.id),
+                  ),
+              ],
+            ),
+        ],
         _SelectionWarning(
           visible: QuestTheater.enabled || _mode == SuperResolutionMode.quality,
           message: QuestTheater.enabled
@@ -100,7 +173,9 @@ class _SuperResolutionDialogState extends State<SuperResolutionDialog> {
               ButtonSegment(value: shader, label: Text(shader.label)),
           ],
           selected: _shader,
-          onSelected: (shader) => setState(() => _shader = shader),
+          onSelected: _local != null || _switching
+              ? null
+              : (shader) => _select(_mode, shader),
         ),
         _SelectionWarning(
           visible:
@@ -131,29 +206,21 @@ class _SuperResolutionDialogState extends State<SuperResolutionDialog> {
             ],
           );
     final actions = [
-      TextButton(
-        style: buttonStyle,
-        onPressed: () => _finish(null),
-        child: const Text('取消'),
-      ),
       FilledButton(
         style: buttonStyle,
-        onPressed: () => _finish((_mode, _shader)),
-        child: const Text('应用'),
+        onPressed: widget.onClose ?? () => Navigator.of(context).pop(),
+        child: const Text('完成'),
       ),
     ];
 
-    if (widget.onFinish != null) {
+    if (widget.onClose != null) {
       return Material(
         color: colors.surfaceContainerHigh,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const SizedBox(height: 12),
-            MaterialBottomSheetHeader(
-              title: '超分辨率',
-              onClose: () => _finish(null),
-            ),
+            MaterialBottomSheetHeader(title: '超分辨率', onClose: widget.onClose!),
             Expanded(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -218,6 +285,13 @@ class _SuperResolutionDialogState extends State<SuperResolutionDialog> {
       actionsOverflowButtonSpacing: 8,
       actions: actions,
     );
+  }
+
+  EnhancementVersion? get _selectedVersion {
+    for (final version in widget.versions) {
+      if (version.id == _local) return version;
+    }
+    return null;
   }
 }
 
